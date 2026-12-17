@@ -15,13 +15,14 @@ const CORS = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-const num = { type: ["number", "null"] };
+// Plain numbers (0 = blank cell): the API allows at most 16 nullable/union fields per schema.
+const num = { type: "number", description: "Hours, one decimal. 0 if the cell is blank" };
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["year", "brought_forward", "rows", "month_summaries", "notes"],
   properties: {
-    year: { type: ["string", "null"], description: "Year written in the page header, e.g. 2024" },
+    year: { type: "string", description: "Year written in the page header, e.g. 2024; empty string if none" },
     brought_forward: {
       type: "object",
       additionalProperties: false,
@@ -73,9 +74,9 @@ Return one row per flight, in page order. Rules:
 - Duty is usually "CALLSIGN (ROUTE)", e.g. "RMF 182A (SZB-BKI-LBU-SZB)": callsign = "RMF 182A", route = "SZB-BKI-LBU-SZB". Keep anything else in callsign.
 - Date: combine the row's month and day with the page's Year header into YYYY-MM-DD. Ditto marks repeat the value above.
 - Names, callsigns and codes in UPPER CASE as written (e.g. "MEJ SHAHRIL", "SELF"). Several names separated by " / ".
-- Hours are decimals with one place (e.g. 9.1). Blank cells are null. If total (7) is blank, leave it null.
+- Hours are decimals with one place (e.g. 9.1). Blank cells are 0. If total (7) is blank, use 0.
 - Approaches: each type with its count, e.g. ILS 01 -> {type:"ILS",count:1}; several lines in one cell are several entries.
-- Never invent a value. If a cell is unreadable, use null or "" and say so in issues, and lower confidence.`;
+- Never invent a value. If a cell is unreadable, use 0 or "" and say so in issues, and lower confidence.`;
 
 const CSV_PROMPT = `The CSV below is a pilot's flight log exported from a spreadsheet or another logbook app. Its columns may have any names or order, and may be in English or Malay.
 Map every flight row into the schema. Column meanings to look for: date, aircraft type, aircraft no./tail/registration, captain or 1st pilot, co-pilot, duty/callsign, route (or from/to: join stations with '-'), day and night hours as 1st pilot (1)(4), 2nd pilot/co-pilot (2)(5), dual (3)(6), total (7), captain (8), simulated (9) and actual (10) instrument time, approaches.
@@ -84,7 +85,7 @@ Rules:
 - Hours as decimals; convert H:MM to decimals (1:30 -> 1.5).
 - Dates as YYYY-MM-DD (day usually comes first: 05/08/2024 is 5 August 2024).
 - Skip total, summary and blank rows. Put a "brought forward" row in brought_forward if there is one.
-- Names and codes in UPPER CASE. Never invent a value; use null or "" and explain in issues.`;
+- Blank hours are 0. Names and codes in UPPER CASE. Never invent a value; use 0 or "" and explain in issues.`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -138,11 +139,17 @@ Deno.serve(async (req) => {
     if (msg.stop_reason === "refusal") return json({ error: "The page could not be read (request declined). Try a clearer photo." }, 422);
     if (msg.stop_reason === "max_tokens") return json({ error: "Too many rows in one scan. Send fewer pages at a time." }, 422);
     const text = msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
-    return json({ result: JSON.parse(text), usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens } });
+    const result = JSON.parse(text);
+    // 0 means blank: send null so the app shows empty cells and skips the total check for a blank total
+    const HOURS = ["d1", "d2", "dd", "n1", "n2", "nd", "total", "cap", "sim", "act"];
+    const blank = (o: Record<string, unknown>) => { for (const k of HOURS) if (o[k] === 0) o[k] = null; };
+    (result.rows ?? []).forEach(blank);
+    (result.month_summaries ?? []).forEach(blank);
+    return json({ result, usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens } });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return json({ error: "The Anthropic API key is not valid." }, 502);
     if (e instanceof Anthropic.RateLimitError) return json({ error: "Too many scans right now. Wait a minute and try again." }, 429);
-    if (e instanceof Anthropic.BadRequestError) return json({ error: "The image was rejected: " + e.message }, 400);
+    if (e instanceof Anthropic.BadRequestError) return json({ error: "The AI service rejected the request: " + e.message }, 400);
     if (e instanceof Anthropic.APIError) return json({ error: `AI service error (${e.status}). Try again.` }, 502);
     if (e instanceof SyntaxError) return json({ error: "Could not understand the result. Try again." }, 502);
     return json({ error: "Scan failed: " + String((e as Error)?.message ?? e) }, 500);
