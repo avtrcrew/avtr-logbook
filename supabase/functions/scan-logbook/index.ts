@@ -1,7 +1,8 @@
 // Reads photos / PDF pages of a paper pilot logbook with Claude vision and returns the rows as JSON.
 // Secrets (Supabase dashboard -> Edge Functions -> Secrets):
 //   ANTHROPIC_API_KEY     your Anthropic API key
-//   SCAN_ALLOWED_EMAILS   comma-separated emails allowed to scan (protects your API credit)
+//   SCAN_ALLOWED_EMAILS   optional: comma-separated emails allowed to scan.
+//                         If not set, only the first account created in this project can scan.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.16.0";
 import { createClient } from "npm:@supabase/supabase-js@2.99.3";
@@ -76,6 +77,15 @@ Return one row per flight, in page order. Rules:
 - Approaches: each type with its count, e.g. ILS 01 -> {type:"ILS",count:1}; several lines in one cell are several entries.
 - Never invent a value. If a cell is unreadable, use null or "" and say so in issues, and lower confidence.`;
 
+const CSV_PROMPT = `The CSV below is a pilot's flight log exported from a spreadsheet or another logbook app. Its columns may have any names or order, and may be in English or Malay.
+Map every flight row into the schema. Column meanings to look for: date, aircraft type, aircraft no./tail/registration, captain or 1st pilot, co-pilot, duty/callsign, route (or from/to: join stations with '-'), day and night hours as 1st pilot (1)(4), 2nd pilot/co-pilot (2)(5), dual (3)(6), total (7), captain (8), simulated (9) and actual (10) instrument time, approaches.
+Rules:
+- If only a total and a night time are given, put night hours in the night column for the pilot's role and the rest in the matching day column. If the role is unknown, use 2nd pilot (2)/(5) and say so in issues.
+- Hours as decimals; convert H:MM to decimals (1:30 -> 1.5).
+- Dates as YYYY-MM-DD (day usually comes first: 05/08/2024 is 5 August 2024).
+- Skip total, summary and blank rows. Put a "brought forward" row in brought_forward if there is one.
+- Names and codes in UPPER CASE. Never invent a value; use null or "" and explain in issues.`;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -89,14 +99,30 @@ Deno.serve(async (req) => {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return json({ error: "Please sign in again." }, 401);
   const allowed = (Deno.env.get("SCAN_ALLOWED_EMAILS") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.includes((user.email ?? "").toLowerCase())) {
-    return json({ error: "Scanning is not enabled for this account. Add your email to the SCAN_ALLOWED_EMAILS secret in Supabase." }, 403);
+  let ok = allowed.includes((user.email ?? "").toLowerCase());
+  if (!allowed.length) {
+    // No list set: only the project's first account (the owner) may scan.
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (error) return json({ error: "Could not check account: " + error.message }, 500);
+    const first = [...data.users].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    ok = first?.id === user.id;
   }
+  if (!ok) return json({ error: "Scanning is not enabled for this account." }, 403);
 
-  let body: { images?: { media_type: string; data: string }[]; year_hint?: string };
+  let body: { images?: { media_type: string; data: string }[]; csv?: string; year_hint?: string };
   try { body = await req.json(); } catch { return json({ error: "Bad request body" }, 400); }
   const images = (body.images ?? []).filter((i) => ["image/jpeg", "image/png", "image/webp"].includes(i.media_type) && i.data);
-  if (!images.length || images.length > 4) return json({ error: "Send 1 to 4 page images per scan." }, 400);
+  const csv = typeof body.csv === "string" ? body.csv : "";
+  if (csv.length > 300_000) return json({ error: "CSV file is too big (max 300 KB). Split it into smaller files." }, 400);
+  if (!csv && (!images.length || images.length > 4)) return json({ error: "Send 1 to 4 page images per scan." }, 400);
+  const yearLine = body.year_hint ? `\nIf no year is given, use ${String(body.year_hint).slice(0, 4)}.` : "";
+  const content = csv
+    ? [{ type: "text" as const, text: CSV_PROMPT + yearLine + "\n\n<csv>\n" + csv + "\n</csv>" }]
+    : [
+      ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data } })),
+      { type: "text" as const, text: PROMPT + yearLine },
+    ];
 
   const client = new Anthropic({ apiKey });
   try {
@@ -106,13 +132,7 @@ Deno.serve(async (req) => {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-      messages: [{
-        role: "user",
-        content: [
-          ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data } })),
-          { type: "text" as const, text: PROMPT + (body.year_hint ? `\nIf no Year is visible, use ${String(body.year_hint).slice(0, 4)}.` : "") },
-        ],
-      }],
+      messages: [{ role: "user", content }],
     });
     const msg = await stream.finalMessage();
     if (msg.stop_reason === "refusal") return json({ error: "The page could not be read (request declined). Try a clearer photo." }, 422);

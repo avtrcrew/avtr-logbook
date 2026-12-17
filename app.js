@@ -565,11 +565,12 @@ function viewScan(m) {
   m.innerHTML = `<div class="head"><h1>Scan logbook</h1></div>
   <div class="stack">
     <div class="card">
-      <h2>1. Add page photos or a PDF</h2>
-      <p class="hint">Photograph each page flat, in good light, with the whole page in frame. Add the left page, then its right page (or one photo of the whole spread). A PDF is read two pages at a time, in order.</p>
+      <h2>1. Add page photos, a PDF or a CSV</h2>
+      <p class="hint">Photograph each page flat, in good light, with the whole page in frame. Add the left page, then its right page (or one photo of the whole spread). A PDF is read two pages at a time, in order. A CSV in any column layout (Excel, another logbook app) also works.</p>
       <div class="btns">
         <label class="btn" for="scCam">Take photo</label><input id="scCam" type="file" accept="image/*" capture="environment" hidden>
-        <label class="btn ghost" for="scFile" style="color:var(--blue2)">Choose photos or PDF</label><input id="scFile" type="file" accept="image/*,application/pdf" multiple hidden>
+        <label class="btn ghost" for="scFile" style="color:var(--blue2)">Choose photos or PDF</label><input id="scFile" type="file" accept="image/*,application/pdf,.csv,text/csv" multiple hidden>
+        <label class="btn ghost" for="scCsv" style="color:var(--blue2)">Upload CSV</label><input id="scCsv" type="file" accept=".csv,.txt,text/csv,text/comma-separated-values" hidden>
         <div style="width:9em"><label for="scYear">Year (if not on page)</label><input id="scYear" inputmode="numeric" placeholder="${new Date().getFullYear()}" value="${esc(ui.scanYear || '')}"></div>
       </div>
       <div class="thumbs" id="scThumbs">${scan.pages.map((p, i) => `<figure><img src="${p}" alt="Page ${i + 1}"><figcaption>${i + 1} <button class="chip" data-rm="${i}" aria-label="Remove page ${i + 1}">✕</button></figcaption></figure>`).join('')}</div>
@@ -594,12 +595,16 @@ function viewScan(m) {
   </div>`;
   const addFiles = async files => {
     scan.msg = 'Preparing pages…'; $('#scMsg').textContent = scan.msg;
+    const csvs = files.filter(f => /\.(csv|txt)$/i.test(f.name) || /csv/.test(f.type)); files = files.filter(f => !csvs.includes(f));
+    for (const f of csvs) await csvToScan(await f.text(), m);
+    if (!files.length) return;
     try { for (const f of files) { if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) scan.pages.push(...await pdfToJpegs(f)); else scan.pages.push(await imageToJpeg(f)); } scan.msg = ''; }
     catch (e) { scan.msg = errMsg(e); }
     viewScan(m);
   };
   $('#scCam').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#scFile').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  $('#scCsv').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await csvToScan(await f.text(), m); };
   $('#scYear').onchange = e => { ui.scanYear = e.target.value.trim(); saveUi(); };
   $('#scThumbs').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { scan.pages.splice(+b.dataset.rm, 1); viewScan(m); } };
   if ($('#scClr')) $('#scClr').onclick = () => { scan.pages = []; viewScan(m); };
@@ -641,6 +646,36 @@ function scanChecks() {
   const by = {}; scan.rows.forEach(r => { const k = (r.date || '').slice(0, 7); by[k] = (by[k] || 0) + rowTotal(r); });
   return '<ul class="list checks">' + scan.sums.filter(s => s.total != null).map(s => { const got = r1(by[s.month] || 0), ok = Math.abs(got - s.total) < 0.05; return `<li><span>${ok ? '✓' : '⚠'} ${esc(/^\d{4}-\d{2}$/.test(s.month) ? monLabel(s.month) : s.month)} summary in book: <b>${h1(s.total)}</b> hrs</span><span class="${ok ? 'ok' : 'warn'}">${ok ? 'rows match' : 'rows add up to ' + h1(got)}</span></li>`; }).join('') + '</ul>';
 }
+function addScanResult(res, have) {
+  let n = 0;
+  (res.rows || []).forEach(r => { const o = { ...r, approaches: (r.approaches || []).map(a => ({ t: String(a.type ?? a.t ?? '').toUpperCase(), n: a.count ?? a.n ?? 1 })) }; o.keep = !have.has(dupKeyOf(o)) && rowTotal(o) > 0; scan.rows.push(o); n++; });
+  (res.month_summaries || []).forEach(s => scan.sums.push(s));
+  if (res.brought_forward?.present && !scan.bf) scan.bf = res.brought_forward;
+  return n;
+}
+async function csvToScan(text, m) {
+  if (scan.busy) return toast('Wait for the current scan to finish');
+  const have = new Set(flights.map(dupKeyOf)), recs = csvRecords(text);
+  const done = msg => { scan.busy = false; scan.rows.sort((a, b) => (a.date || '9').localeCompare(b.date || '9')); saveDraft(); scan.msg = msg; if (curRoute() === 'scan') viewScan(m || $('main')); };
+  if (recs && recs.length) { // our own layout: no AI needed
+    const n = addScanResult({ rows: recs.map(r => ({ ...r, approaches: r.approaches.map(a => ({ type: a.t, count: a.n })), total: tot(r), confidence: 'high', issues: '' })) }, have);
+    return done(`${n} row${n === 1 ? "" : "s"} from CSV. Check them below.`);
+  }
+  if (recs && !recs.length && parseCsv(text).length < 2) return toast('The CSV file is empty');
+  // Any other layout: the AI maps the columns, 120 rows at a time.
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim()), head = lines[0], body = lines.slice(1), parts = [];
+  for (let i = 0; i < body.length; i += 120) parts.push([head, ...body.slice(i, i + 120)].join('\n'));
+  scan.busy = true; let added = 0, failed = 0;
+  for (let i = 0; i < parts.length; i++) {
+    scan.msg = `Reading CSV part ${i + 1} of ${parts.length}… (about a minute)`; const el = $('#scMsg'); if (el) el.textContent = scan.msg;
+    try {
+      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { csv: parts[i], year_hint: ui.scanYear || '' } });
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (e) {} throw new Error(msg); }
+      added += addScanResult(data.result || {}, have); saveDraft();
+    } catch (e) { failed++; toast(errMsg(e)); }
+  }
+  done(added ? `${added} rows from CSV${failed ? `, ${failed} part(s) failed` : ''}. Check them below.` : (failed ? 'CSV read failed. See the message above.' : 'No flights found in the CSV.'));
+}
 async function runScan(m) {
   const pages = scan.pages.slice(), groups = [];
   for (let i = 0; i < pages.length; i += 2) groups.push(pages.slice(i, i + 2));
@@ -652,10 +687,7 @@ async function runScan(m) {
     try {
       const { data, error } = await sb.functions.invoke('scan-logbook', { body: { images: groups[g].map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })), year_hint: ui.scanYear || '' } });
       if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (e) {} throw new Error(msg); }
-      const res = data.result || {};
-      (res.rows || []).forEach(r => { const o = { ...r, approaches: (r.approaches || []).map(a => ({ t: String(a.type || '').toUpperCase(), n: a.count || 1 })) }; o.keep = !have.has(dupKeyOf(o)) && rowTotal(o) > 0; scan.rows.push(o); added++; });
-      (res.month_summaries || []).forEach(s => scan.sums.push(s));
-      if (res.brought_forward?.present && !scan.bf) scan.bf = res.brought_forward;
+      added += addScanResult(data.result || {}, have);
       saveDraft();
     } catch (e) { failed++; toast(errMsg(e)); }
   }
@@ -731,12 +763,13 @@ function parseCsv(text) {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows.filter(r => r.some(x => x.trim()));
 }
-async function importCsv(text) {
+// Our own CSV layout -> flight records. Returns null if the columns are not recognised.
+function csvRecords(text) {
   const rows = parseCsv(text.replace(/^\uFEFF/, ''));
-  if (rows.length < 2) return toast('The file is empty');
+  if (rows.length < 2) return [];
   const h = rows[0].map(x => x.trim().toLowerCase()), ix = re => h.findIndex(x => re.test(x));
   const I = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), capt: ix(/^captain$|1st pilot/), copi: ix(/co-?pilot/), call: ix(/callsign/), route: ix(/route|laluan/), c: COLS.map((_, i) => ix(new RegExp('\\(' + (i + 1) + '\\)'))), cap: ix(/\(8\)/), sim: ix(/\(9\)|^sim/), act: ix(/\(10\)|^act/), at: ix(/\(11\)|app type/), an: ix(/\(12\)|app no/), ld: ix(/ldg day/), ln: ix(/ldg night/), rmk: ix(/remark|catatan/) };
-  if (I.date < 0 || I.c.some(x => x < 0)) return toast('CSV format not recognised: it needs Date and (1)–(6) columns');
+  if (I.date < 0 || I.c.some(x => x < 0)) return null;
   const g = (r, i) => i >= 0 ? (r[i] || '').trim() : '';
   const recs = rows.slice(1).map(r => {
     let d = g(r, I.date); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]);
@@ -747,6 +780,14 @@ async function importCsv(text) {
     const nz = COLS.filter(k => o[k] > 0); if (nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.every(k => k === 'dd' || k === 'nd')) o.role = '3';
     return o;
   }).filter(Boolean);
+  return recs;
+}
+async function importCsv(text) {
+  const recs = csvRecords(text);
+  if (recs === null) { // other layout: let the AI map the columns on the Scan page
+    if (DEMO) return toast('CSV format not recognised: it needs Date and (1)–(6) columns');
+    toast('Other CSV layout: reading it on the Scan page'); go('scan'); setTimeout(() => csvToScan(text, $('#main') || document.querySelector('main')), 200); return;
+  }
   if (!recs.length) return toast('No valid rows found');
   const dupKey = f => f.date + '|' + f.tail + '|' + h1(tot(f));
   const have = new Set(flights.map(dupKey)), fresh = recs.filter(f => !have.has(dupKey(f)));
