@@ -144,12 +144,6 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:700px){.flrow{grid-template-columns:56px minmax(0,1fr) minmax(0,.8fr) auto}.flrow>div:nth-child(4){grid-column:2/-1;order:5}.flsil .sil{width:56px;height:56px}}
 /* capitals everywhere, like the paper logbook */
 input:not([type]),input[type=text],input[type=search],textarea{text-transform:uppercase}
-/* all Malaysian airports */
-.apts summary{cursor:pointer;color:var(--blue2);font-weight:600;font-size:14px;padding:8px 0;min-height:44px;display:flex;align-items:center}
-.apts h4{margin:10px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
-.apl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
-.apl button{display:flex;gap:8px;align-items:baseline;text-align:left;background:var(--zone);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;cursor:pointer;font:inherit}
-.apl button b{font:700 14px "Space Grotesk",sans-serif;min-width:2.6em}.apl button span{font-size:11px;color:var(--mut);line-height:1.25}
 @media print{
  @page{size:A4 landscape;margin:7mm}
  body{background:#fff;color:#000}

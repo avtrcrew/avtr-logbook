@@ -15,13 +15,8 @@ const today = () => ymd(new Date());
 const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const monLabel = k => MON[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4);
 const APPS = ['ILS','VOR','V/ILS','RNAV','NDB','TACAN','PAR','SRA'];
-// Malaysian airports and RMAF bases (IATA codes; GK = Gong Kedak as written in RMAF logbooks), by region.
-const MY_AIRPORTS = [
-  ['Peninsular', [['SZB', 'Subang (Sultan Abdul Aziz Shah)'], ['KUL', 'KLIA Sepang'], ['BWH', 'Butterworth (RMAF)'], ['KUA', 'Kuantan'], ['GK', 'Gong Kedak (RMAF)'], ['PEN', 'Penang'], ['LGK', 'Langkawi'], ['AOR', 'Alor Setar'], ['KBR', 'Kota Bharu'], ['TGG', 'Kuala Terengganu'], ['IPH', 'Ipoh'], ['JHB', 'Johor Bahru (Senai)'], ['MKZ', 'Melaka'], ['TOD', 'Tioman'], ['RDN', 'Redang'], ['PKG', 'Pangkor']]],
-  ['Sabah & Labuan', [['LBU', 'Labuan'], ['BKI', 'Kota Kinabalu'], ['SDK', 'Sandakan'], ['TWU', 'Tawau'], ['LDU', 'Lahad Datu'], ['KUD', 'Kudat']]],
-  ['Sarawak', [['KCH', 'Kuching'], ['SBW', 'Sibu'], ['BTU', 'Bintulu'], ['MYY', 'Miri'], ['MKM', 'Mukah'], ['LMN', 'Limbang'], ['LWY', 'Lawas'], ['MUR', 'Marudi'], ['MZV', 'Mulu'], ['BBN', 'Bario'], ['BKM', "Ba'kelalan"], ['LGL', 'Long Lellang'], ['ODN', 'Long Seridan'], ['LKH', 'Long Akah'], ['KPI', 'Kapit'], ['BLG', 'Belaga'], ['TGC', 'Tanjung Manis']]],
-];
-const BASE = MY_AIRPORTS.flatMap(([, l]) => l.map(([c]) => c));
+// Default stations when there is no history yet: military fields first (Subang, Kuantan, Gong Kedak, Butterworth, Alor Setar), then Kuching, Labuan, Tawau.
+const BASE = ['SZB', 'KUA', 'GK', 'BWH', 'AOR', 'KCH', 'LBU', 'TWU'];
 const COLS = ['d1','d2','dd','n1','n2','nd'];
 const COLN = ['1st Pilot','2nd Pilot','Dual','1st Pilot','2nd Pilot','Dual'];
 const BFK = [['d1','(1) Day 1st Pilot'],['d2','(2) Day 2nd Pilot'],['dd','(3) Day Dual'],['n1','(4) Night 1st Pilot'],['n2','(5) Night 2nd Pilot'],['nd','(6) Night Dual'],['cap','(8) Captain'],['sim','(9) Sim'],['act','(10) Act']];
@@ -397,7 +392,6 @@ function viewAdd(m) {
       <div style="grid-column:span 2"><label for="route">Route</label><input id="route" placeholder="SZB-BKI-LBU-SZB" value="${esc(v.route)}"></div>
     </div>
     <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(s => `<button type="button" class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ BACK</button></div>
-    <details class="apts" style="margin:-6px 0 14px"><summary>All Malaysian airports</summary>${MY_AIRPORTS.map(([g, l]) => `<h4>${g}</h4><div class="apl">${l.map(([c, n]) => `<button type="button" data-s="${c}"><b>${c}</b><span>${esc(n.toUpperCase())}</span></button>`).join('')}</div>`).join('')}</details>
     <div class="zone">
       <h3>Flight time</h3>
       <div class="row" style="margin-bottom:8px">
@@ -461,7 +455,6 @@ function viewAdd(m) {
   $('#role').onclick = e => { const b = e.target.closest('button'); if (b) setRole(b.dataset.r); };
   $('#appBtns').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = apps.find(x => x.t === b.dataset.a); a ? a.n++ : apps.push({ t: b.dataset.a, n: 1 }); drawApps(); };
   $('#appList').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = apps[+b.dataset.i]; if (--a.n <= 0) apps.splice(+b.dataset.i, 1); drawApps(); };
-  $('.apts').onclick = e => { const b = e.target.closest('[data-s]'); if (b) $('#stations').onclick(e); };
   $('#stations').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const r = $('#route'), p = r.value.trim().split('-').filter(Boolean); b.dataset.s === '⌫' ? p.pop() : p.push(b.dataset.s); r.value = p.join('-'); preview(); };
   if (f) {
     let armed = 0;
@@ -495,7 +488,7 @@ function suggestions() {
   const u = k => { const c = {}; flights.forEach(f => { const v = (f[k] || '').trim(); if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, 50); };
   const cnt = {}; flights.forEach(f => (f.route || '').split(/[-\s]+/).filter(Boolean).forEach(s => cnt[s] = (cnt[s] || 0) + 1));
   return {
-    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 10), ...BASE])].slice(0, 16),
+    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || BASE.indexOf(a) - BASE.indexOf(b)), ...BASE])].slice(0, 4), // the 4 you use most
     dl: [[...new Set([...u('ac_type'), ...fleet().map(a => a.type)])], u('tail'), u('captain'), [...new Set([...u('copilot'), 'SELF'])], u('callsign')]
   };
 }
