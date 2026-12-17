@@ -2,6 +2,7 @@
 
 A pilot logbook web app (PWA) — install it on your phone with "Add to Home Screen".
 
+- **My aircraft**: pick the aircraft by its silhouette (C130H, C130H-30, PC-7 MK II, King Air 350i by default). Each type has a registration prefix (M30-, M50-, M101-) that is filled in for you; add your own types in Settings.
 - **Add flight**: total time + night time + role → hours are split into columns 1–6 automatically.
 - **Logbook**: grouped by month with B/F, monthly summary and C/F.
 - **Stats**: hours by month/year, aircraft no., captain, station, callsign, approaches.
