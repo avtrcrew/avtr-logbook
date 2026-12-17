@@ -144,6 +144,17 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:700px){.flrow{grid-template-columns:56px minmax(0,1fr) minmax(0,.8fr) auto}.flrow>div:nth-child(4){grid-column:2/-1;order:5}.flsil .sil{width:56px;height:56px}}
 /* capitals everywhere, like the paper logbook */
 input:not([type]),input[type=text],input[type=search],textarea{text-transform:uppercase}
+/* date field + calendar */
+.datebtn{width:100%;display:flex;justify-content:space-between;align-items:center;font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;margin-top:3px;cursor:pointer;text-align:left}
+.datebtn svg{width:20px;height:20px;color:var(--mut)}
+dialog.cal{width:min(380px,94vw);padding:16px}
+.calhead{display:grid;grid-template-columns:44px 1fr 1fr 44px;gap:6px;align-items:center}
+.calhead .chip{min-height:44px;font-size:20px;padding:0}.calhead select{margin:0}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.calgrid b{font-size:12px;color:var(--mut);padding:4px 0}
+.calgrid button{min-height:44px;border:1px solid transparent;border-radius:10px;background:var(--zone);color:var(--ink);font:500 16px Inter,sans-serif;cursor:pointer}
+.calgrid button.now{border-color:var(--blue2)}
+.calgrid button.sel{background:var(--blue);color:#fff}
 @media print{
  @page{size:A4 landscape;margin:7mm}
  body{background:#fff;color:#000}

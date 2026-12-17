@@ -132,6 +132,43 @@ function historyList(rows) {
   return '<ul class="list achist">' + rows.map(r => `<li><span class="mini">${silSvg(r.sil, r.type)}</span><span class="grow"><b>${esc(r.type)}</b><br><small>${yrs(r)} · ${r.n} sortie${r.n === 1 ? '' : 's'}</small></span><b class="num">${h1(r.h)}<small> hrs</small></b></li>`).join('') + '</ul>';
 }
 
+/* ================= date picker =================
+   Our own calendar: changing month or year only moves the view; the date is set when you tap a day. */
+const dLabel = v => { const d = (v || '').split('-'); return d.length === 3 ? d[2] + ' ' + MON[+d[1] - 1] + ' ' + d[0] : 'Choose date'; };
+const dateField = (id, v) => `<input type="hidden" id="${id}" value="${esc(v)}"><button type="button" class="datebtn" id="${id}Btn" data-date-for="${id}"><span>${dLabel(v)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v3M17 2v3M3.5 9h17M5 4.5h14A1.5 1.5 0 0 1 20.5 6v13a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V6A1.5 1.5 0 0 1 5 4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
+function setDateField(id, v) { const i = $('#' + id); if (!i) return; i.value = v; const b = $('#' + id + 'Btn span'); if (b) b.textContent = dLabel(v); i.dispatchEvent(new Event('change')); i.dispatchEvent(new Event('input', { bubbles: true })); }
+function openCal(id) {
+  const cur = $('#' + id).value || today(); let [y, mo] = cur.split('-').map(Number);
+  const d = document.createElement('dialog'); d.className = 'cal'; document.body.appendChild(d);
+  const thisY = new Date().getFullYear(), years = []; for (let k = thisY + 1; k >= 1970; k--) years.push(k);
+  const draw = () => {
+    const first = new Date(y, mo - 1, 1).getDay(), days = new Date(y, mo, 0).getDate(), cells = [];
+    for (let i = 0; i < first; i++) cells.push('<span></span>');
+    for (let k = 1; k <= days; k++) { const v = `${y}-${pad(mo)}-${pad(k)}`; cells.push(`<button type="button" data-d="${v}" class="${v === cur ? 'sel' : ''} ${v === today() ? 'now' : ''}">${k}</button>`); }
+    d.innerHTML = `<div class="calhead"><button type="button" class="chip" data-m="-1" aria-label="Previous month">‹</button>
+      <select id="calM" aria-label="Month">${MON.map((n, i) => `<option value="${i + 1}" ${i + 1 === mo ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <select id="calY" aria-label="Year">${years.map(k => `<option ${k === y ? 'selected' : ''}>${k}</option>`).join('')}</select>
+      <button type="button" class="chip" data-m="1" aria-label="Next month">›</button></div>
+      <p class="hint" style="margin:6px 0">Pick the day</p>
+      <div class="calgrid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(w => `<b>${w}</b>`).join('')}${cells.join('')}</div>
+      <div class="btns" style="margin-top:12px"><button type="button" class="btn ghost" data-t>Today</button><button type="button" class="btn ghost" data-x>Cancel</button></div>`;
+    $('#calM', d).onchange = e => { mo = +e.target.value; draw(); };
+    $('#calY', d).onchange = e => { y = +e.target.value; draw(); };
+  };
+  const close = () => { d.close(); d.remove(); };
+  d.onclick = e => {
+    if (e.target === d) return close();
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.m) { mo += +b.dataset.m; if (mo < 1) { mo = 12; y--; } if (mo > 12) { mo = 1; y++; } draw(); }
+    else if (b.dataset.d) { setDateField(id, b.dataset.d); close(); }
+    else if ('t' in b.dataset) { setDateField(id, today()); close(); }
+    else if ('x' in b.dataset) close();
+  };
+  d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+  draw(); d.showModal();
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-date-for]'); if (b) openCal(b.dataset.dateFor); });
+
 /* ================= data layers ================= */
 const FIELDS = ['date','ac_type','tail','captain','copilot','callsign','route','role','d1','d2','dd','n1','n2','nd','cap','sim','act','approaches','ldg_day','ldg_night','remarks'];
 const norm = r => { const o = { ...r }; ['d1','d2','dd','n1','n2','nd','cap','sim','act'].forEach(k => o[k] = +o[k] || 0); o.approaches = Array.isArray(o.approaches) ? o.approaches : []; return o; };
@@ -374,7 +411,7 @@ function viewAdd(m) {
   <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
   <div class="grid2">
   <form class="card" id="ff" autocomplete="off">
-    <div class="row"><div><label for="date">Date</label><input type="date" id="date" required value="${esc(v.date)}"></div></div>
+    <div class="row"><div><label for="dateBtn">Date</label>${dateField('date', v.date)}</div></div>
     <div class="acsel">
       <div class="acpic" id="acPic" aria-hidden="true"></div>
       <div class="acf">
@@ -462,7 +499,7 @@ function viewAdd(m) {
       if (Date.now() - armed > 3000) { armed = Date.now(); $('#del').textContent = 'Tap again to delete'; return; }
       try { await store.del(f.id); flights = flights.filter(x => x.id !== f.id); writeCache(); editId = null; toast('Deleted'); go('log'); } catch (e) { toast('Could not delete: ' + errMsg(e)); }
     };
-    $('#dup').onclick = () => { editId = null; $('#date').value = today(); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
+    $('#dup').onclick = () => { editId = null; setDateField('date', today()); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
   }
   form.onsubmit = async e => {
     e.preventDefault();
@@ -580,7 +617,7 @@ function viewStats(m) {
   const chips = [['12m', '12 months'], ['ytd', 'This year'], ['ly', 'Last year'], ['all', 'All time'], ['custom', 'Custom dates']];
   m.innerHTML = `<div class="head"><h1>Stats</h1></div>
   <div class="chips" id="rng" style="margin-bottom:10px">${chips.map(([k, l]) => `<button class="chip ${ui.range === k ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
-  ${ui.range === 'custom' ? `<div class="row" style="max-width:420px"><div><label for="sf">From</label><input type="date" id="sf" value="${esc(ui.from)}"></div><div><label for="stt">To</label><input type="date" id="stt" value="${esc(ui.to)}"></div></div>` : ''}
+  ${ui.range === 'custom' ? `<div class="row" style="max-width:420px"><div><label for="sfBtn">From</label>${dateField('sf', ui.from)}</div><div><label for="sttBtn">To</label>${dateField('stt', ui.to)}</div></div>` : ''}
   <div class="stack">
     <div class="kpis">
       <div class="kpi hero"><b class="num">${h1(s.t)}</b><span>Hours in period</span></div>
