@@ -489,7 +489,13 @@ function viewAdd(m) {
   $('#tail').addEventListener('input', () => { const t = guessType($('#tail').value, $('#ac_type').value); if (t && t !== $('#ac_type').value) pickType(t, true); });
   pickType(v.ac_type, true);
   form.oninput = preview;
-  $('#role').onclick = e => { const b = e.target.closest('button'); if (b) setRole(b.dataset.r); };
+  // 1st Pilot: you are the captain, so Captain = SELF and the other pilot moves to Co-pilot. 2nd Pilot / Dual: the reverse.
+  const crewFor = r => {
+    const cp = $('#captain'), co = $('#copilot'), c = cp.value.trim().toUpperCase(), o = co.value.trim().toUpperCase();
+    if (r === '1' && c !== 'SELF') { cp.value = 'SELF'; co.value = c || (o === 'SELF' ? '' : o); }
+    else if ((r === '2' || r === '3') && c === 'SELF') { cp.value = o === 'SELF' ? '' : o; co.value = 'SELF'; }
+  };
+  $('#role').onclick = e => { const b = e.target.closest('button'); if (b) { if (b.dataset.r !== role) crewFor(b.dataset.r); setRole(b.dataset.r); } };
   $('#appBtns').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = apps.find(x => x.t === b.dataset.a); a ? a.n++ : apps.push({ t: b.dataset.a, n: 1 }); drawApps(); };
   $('#appList').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = apps[+b.dataset.i]; if (--a.n <= 0) apps.splice(+b.dataset.i, 1); drawApps(); };
   $('#stations').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const r = $('#route'), p = r.value.trim().split('-').filter(Boolean); b.dataset.s === '⌫' ? p.pop() : p.push(b.dataset.s); r.value = p.join('-'); preview(); };
@@ -507,6 +513,7 @@ function viewAdd(m) {
     if (!COLS.some(k => c[k] > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
     const up = id => $('#' + id).value.trim().toUpperCase();
     $('#tail').value = padTail($('#tail').value);
+    if (role === '1' && !$('#captain').value.trim()) $('#captain').value = 'SELF';
     const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
     if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
     const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim().toUpperCase() };
