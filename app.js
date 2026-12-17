@@ -18,7 +18,7 @@ const APPS = ['ILS','VOR','V/ILS','RNAV','NDB','TACAN','PAR','SRA'];
 const BASE = ['SZB','KUA','BKI','LBU','TWU','KCH','BWH','GK','VTE','SDK','MYY','PEN','JHB'];
 const COLS = ['d1','d2','dd','n1','n2','nd'];
 const COLN = ['1st Pilot','2nd Pilot','Dual','1st Pilot','2nd Pilot','Dual'];
-const BFK = [['d1','(1) Hari 1st Pilot'],['d2','(2) Hari 2nd Pilot'],['dd','(3) Hari Dual'],['n1','(4) Malam 1st Pilot'],['n2','(5) Malam 2nd Pilot'],['nd','(6) Malam Dual'],['cap','(8) Captain'],['sim','(9) Sim'],['act','(10) Act']];
+const BFK = [['d1','(1) Day 1st Pilot'],['d2','(2) Day 2nd Pilot'],['dd','(3) Day Dual'],['n1','(4) Night 1st Pilot'],['n2','(5) Night 2nd Pilot'],['nd','(6) Night Dual'],['cap','(8) Captain'],['sim','(9) Sim'],['act','(10) Act']];
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tot = f => r1(COLS.reduce((a, k) => a + (+f[k] || 0), 0));
@@ -138,22 +138,22 @@ function viewAuth(mode = 'login', note = '') {
   $('#app').innerHTML = `
   <div class="auth">
     <div class="art">
-      <div><p style="opacity:.85;max-width:34em">Isi penerbangan dalam 30 saat. Jam diagih ikut kolum buku, statistik dikira sendiri, dan PDF dicetak ikut format logbook.</p></div>
+      <div><p style="opacity:.85;max-width:34em">Log a flight in 30 seconds. Hours are split into your logbook columns, stats add up by themselves, and the PDF prints in your logbook's format.</p></div>
       <img src="icons/logo.jpg" alt="AVTR Logbook">
-      <div class="hint" style="color:#fff;opacity:.8">Data anda disimpan dalam akaun anda sendiri. Hanya anda yang boleh baca.</div>
+      <div class="hint" style="color:#fff;opacity:.8">Your data is stored in your own account. Only you can read it.</div>
     </div>
     <div class="form">
       <form class="card" id="authf">
-        <h2>${mode === 'login' ? 'Log masuk' : mode === 'signup' ? 'Daftar akaun' : 'Lupa kata laluan'}</h2>
+        <h2>${mode === 'login' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Forgot password'}</h2>
         ${note ? `<p class="hint" style="color:var(--blue2);font-weight:600">${esc(note)}</p>` : ''}
-        <div class="row"><div><label for="em">Emel</label><input id="em" type="email" autocomplete="email" required></div></div>
-        ${mode !== 'reset' ? `<div class="row"><div><label for="pw">Kata laluan</label><input id="pw" type="password" minlength="6" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" required></div></div>` : ''}
-        <button class="btn big" type="submit">${mode === 'login' ? 'Log masuk' : mode === 'signup' ? 'Daftar' : 'Hantar pautan reset'}</button>
+        <div class="row"><div><label for="em">Email</label><input id="em" type="email" autocomplete="email" required></div></div>
+        ${mode !== 'reset' ? `<div class="row"><div><label for="pw">Password</label><input id="pw" type="password" minlength="6" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" required></div></div>` : ''}
+        <button class="btn big" type="submit">${mode === 'login' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}</button>
         <p class="hint" style="margin:14px 0 0;display:flex;gap:14px;flex-wrap:wrap">
-          ${mode !== 'login' ? '<a href="#" data-m="login">Log masuk</a>' : ''}
-          ${mode !== 'signup' ? '<a href="#" data-m="signup">Daftar akaun baru</a>' : ''}
-          ${mode !== 'reset' ? '<a href="#" data-m="reset">Lupa kata laluan?</a>' : ''}
-          <a href="?demo">Cuba demo</a>
+          ${mode !== 'login' ? '<a href="#" data-m="login">Sign in</a>' : ''}
+          ${mode !== 'signup' ? '<a href="#" data-m="signup">Create an account</a>' : ''}
+          ${mode !== 'reset' ? '<a href="#" data-m="reset">Forgot password?</a>' : ''}
+          <a href="?demo">Try the demo</a>
         </p>
       </form>
     </div>
@@ -169,48 +169,48 @@ function viewAuth(mode = 'login', note = '') {
         const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error;
       } else if (mode === 'signup') {
         const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back } }); if (error) throw error;
-        if (!data.session) viewAuth('login', 'Semak emel anda dan tekan pautan pengesahan, kemudian log masuk.');
+        if (!data.session) viewAuth('login', 'Check your email and tap the confirmation link, then sign in.');
       } else {
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: back }); if (error) throw error;
-        viewAuth('login', 'Pautan reset kata laluan telah dihantar ke emel anda.');
+        viewAuth('login', 'A password reset link has been sent to your email.');
       }
     } catch (err) {
       const m = errMsg(err);
-      toast(/invalid login/i.test(m) ? 'Emel atau kata laluan salah' : /not confirmed/i.test(m) ? 'Emel belum disahkan. Semak inbox anda.' : m);
+      toast(/invalid login/i.test(m) ? 'Wrong email or password' : /not confirmed/i.test(m) ? 'Email not confirmed yet. Check your inbox.' : m);
     } finally { btn.disabled = false; }
   };
 }
 function askNewPassword() {
   const d = document.createElement('dialog');
-  d.innerHTML = '<form method="dialog" id="npf"><h2>Kata laluan baru</h2><div class="row"><div><label for="np">Kata laluan baru</label><input id="np" type="password" minlength="6" autocomplete="new-password" required></div></div><button class="btn big">Simpan</button></form>';
+  d.innerHTML = '<form method="dialog" id="npf"><h2>New password</h2><div class="row"><div><label for="np">New password</label><input id="np" type="password" minlength="6" autocomplete="new-password" required></div></div><button class="btn big">Save</button></form>';
   document.body.appendChild(d); d.showModal();
-  $('#npf', d).onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.updateUser({ password: $('#np', d).value }); if (error) return toast(errMsg(error)); d.close(); d.remove(); toast('Kata laluan dikemas kini'); };
+  $('#npf', d).onsubmit = async e => { e.preventDefault(); const { error } = await sb.auth.updateUser({ password: $('#np', d).value }); if (error) return toast(errMsg(error)); d.close(); d.remove(); toast('Password updated'); };
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Utama', log: 'Buku log', add: 'Tambah', stats: 'Statistik', print: 'Cetak PDF', settings: 'Tetapan' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', scan: 'Scan logbook', settings: 'Settings' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
-    <div class="bar"><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a><div class="who">${DEMO ? 'Mod demo · <a href="./" style="color:#fff">log masuk</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
+    <div class="bar"><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a><div class="who">${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
     <nav class="tabs">${Object.entries(ROUTES).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
   <nav class="bnav">
-    <a href="#home" data-r="home">${IC.home}<span>Utama</span></a>
-    <a href="#log" data-r="log">${IC.log}<span>Buku log</span></a>
-    <a href="#add" data-r="add" class="add"><span class="ic">${IC.add}</span><span style="color:var(--blue2)">Tambah</span></a>
-    <a href="#stats" data-r="stats">${IC.stats}<span>Statistik</span></a>
-    <a href="#settings" data-r="settings">${IC.more}<span>Lagi</span></a>
+    <a href="#home" data-r="home">${IC.home}<span>Home</span></a>
+    <a href="#log" data-r="log">${IC.log}<span>Logbook</span></a>
+    <a href="#add" data-r="add" class="add"><span class="ic">${IC.add}</span><span style="color:var(--blue2)">Add</span></a>
+    <a href="#stats" data-r="stats">${IC.stats}<span>Stats</span></a>
+    <a href="#settings" data-r="settings">${IC.more}<span>More</span></a>
   </nav>`;
 }
 function render() {
   if (!$('#main')) shell();
   const r = curRoute();
-  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (r === 'print' && a.dataset.r === 'settings' && a.closest('.bnav'))));
+  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan') && a.dataset.r === 'settings' && a.closest('.bnav'))));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, settings: viewSettings })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, scan: viewScan, settings: viewSettings })[r](m);
 }
 addEventListener('hashchange', () => { if (/[=&]/.test(location.hash)) return; if (curRoute() !== 'add') editId = null; render(); scrollTo(0, 0); });
 const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
@@ -224,7 +224,7 @@ function monthSeries(list, endKey, n) {
 }
 function colsChart(series, curKey) {
   const max = Math.max(1, ...series.map(s => s.v));
-  return `<div class="cols">${series.map(s => `<div title="${monLabel(s.k)}: ${h1(s.v)} jam"><b>${s.v ? h1(s.v) : ''}</b><i class="${s.k === curKey ? 'cur' : ''}" style="height:${(s.v / max) * 100}%"></i><em>${MON[+s.k.slice(5) - 1].slice(0, 3)}</em></div>`).join('')}</div>`;
+  return `<div class="cols">${series.map(s => `<div title="${monLabel(s.k)}: ${h1(s.v)} hrs"><b>${s.v ? h1(s.v) : ''}</b><i class="${s.k === curKey ? 'cur' : ''}" style="height:${(s.v / max) * 100}%"></i><em>${MON[+s.k.slice(5) - 1].slice(0, 3)}</em></div>`).join('')}</div>`;
 }
 function viewHome(m) {
   const now = new Date(), key = now.getFullYear() + '-' + pad(now.getMonth() + 1), all = sorted();
@@ -233,31 +233,32 @@ function viewHome(m) {
   const mon = sumOf(all.filter(f => f.date.startsWith(key))), l90 = sumOf(all.filter(f => f.date >= d90)), yr = sumOf(all.filter(f => f.date.startsWith(String(now.getFullYear()))));
   const last = all[all.length - 1], days = last ? Math.round((parseD(today()) - parseD(last.date)) / 864e5) : null;
   m.innerHTML = `
-  <div class="head"><h1>${all.length ? h1(grand.t) + ' jam' : 'Selamat datang'}</h1><a class="btn" href="#add">${IC.add.replace('<svg', '<svg width="18" height="18"')} Tambah penerbangan</a></div>
+  <div class="head"><h1>${all.length ? h1(grand.t) + ' hrs' : 'Welcome'}</h1><a class="btn" href="#add">${IC.add.replace('<svg', '<svg width="18" height="18"')} Add flight</a></div>
+  <div class="btns" style="margin:-6px 0 14px"><a class="btn ghost" href="#scan">Scan old logbook pages</a><a class="btn ghost" href="#print">Print PDF</a></div>
   <div class="stack">
     <div class="kpis">
-      <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Jumlah jam (C/F)</span></div>
-      <div class="kpi"><b class="num">${h1(mon.t)}</b><span>${MON[now.getMonth()]} · ${mon.n} sortie</span></div>
-      <div class="kpi"><b class="num">${h1(l90.t)}</b><span>90 hari lepas</span></div>
-      <div class="kpi"><b class="num">${h1(yr.t)}</b><span>Tahun ${now.getFullYear()}</span></div>
+      <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Total hours (C/F)</span></div>
+      <div class="kpi"><b class="num">${h1(mon.t)}</b><span>${MON[now.getMonth()]} · ${mon.n} sorties</span></div>
+      <div class="kpi"><b class="num">${h1(l90.t)}</b><span>Last 90 days</span></div>
+      <div class="kpi"><b class="num">${h1(yr.t)}</b><span>Year ${now.getFullYear()}</span></div>
     </div>
     <div class="grid2">
-      <div class="card"><h2>Jam terbang 12 bulan</h2>${colsChart(monthSeries(all, key, 12), key)}
+      <div class="card"><h2>Flying hours, last 12 months</h2>${colsChart(monthSeries(all, key, 12), key)}
         <div class="row" style="margin:16px 0 0">
-          <div><span class="hint">Malam (keseluruhan)</span><br><b class="num">${h1(grand.n1 + grand.n2 + grand.nd)}</b></div>
-          <div><span class="hint">Instrumen sim + act</span><br><b class="num">${h1(grand.sim + grand.act)}</b></div>
-          <div><span class="hint">Terbang terakhir</span><br><b class="num">${days === null ? '–' : days === 0 ? 'Hari ini' : days + ' hari lalu'}</b></div>
+          <div><span class="hint">Night (all time)</span><br><b class="num">${h1(grand.n1 + grand.n2 + grand.nd)}</b></div>
+          <div><span class="hint">Instrument sim + act</span><br><b class="num">${h1(grand.sim + grand.act)}</b></div>
+          <div><span class="hint">Last flight</span><br><b class="num">${days === null ? '–' : days === 0 ? 'Today' : days + ' days ago'}</b></div>
         </div>
       </div>
-      <div class="card"><h2>Terkini</h2>${recentList(all.slice(-6).reverse())}
-        ${all.length ? '<a class="btn ghost" href="#log" style="margin-top:12px">Buka buku log</a>' : ''}</div>
+      <div class="card"><h2>Recent</h2>${recentList(all.slice(-6).reverse())}
+        ${all.length ? '<a class="btn ghost" href="#log" style="margin-top:12px">Open logbook</a>' : ''}</div>
     </div>
-    ${!all.length && !DEMO ? `<div class="card"><h2>Mula di sini</h2><p>1. Pergi ke <a href="#settings">Tetapan</a> dan masukkan angka <b>Totals brought forward</b> dari buku anda.<br>2. Tekan <a href="#add">Tambah</a> untuk isi penerbangan pertama.<br>3. Ada CSV dari app lama? Import di <a href="#settings">Tetapan</a>.</p></div>` : ''}
+    ${!all.length && !DEMO ? `<div class="card"><h2>Start here</h2><p>1. Go to <a href="#settings">Settings</a> and enter the <b>Totals brought forward</b> from your logbook.<br>2. Tap <a href="#add">Add flight</a> to log your first flight.<br>3. Have old pages? <a href="#scan">Scan them</a> from photos or a PDF, or import a CSV in <a href="#settings">Settings</a>.</p></div>` : ''}
   </div>`;
   bindRecent(m);
 }
 function recentList(list) {
-  if (!list.length) return '<div class="empty">Belum ada penerbangan.</div>';
+  if (!list.length) return '<div class="empty">No flights yet.</div>';
   return '<ul class="list">' + list.map(f => { const d = f.date.split('-'); return `<li class="click" data-id="${esc(f.id)}"><span><b>${esc(d[2] + ' ' + MON[+d[1] - 1] + ' ' + d[0])}</b> · ${esc(f.tail)}<br><small>${esc(f.callsign)} ${esc(f.route)}</small></span><b class="num">${h1(tot(f))}</b></li>`; }).join('') + '</ul>';
 }
 function bindRecent(m) { $$('[data-id]', m).forEach(el => el.onclick = () => openEdit(el.dataset.id)); }
@@ -272,13 +273,13 @@ function viewAdd(m) {
   role = v.role || '2'; apps = (f?.approaches || []).map(a => ({ ...a }));
   const lists = suggestions();
   m.innerHTML = `
-  <div class="head"><h1>${f ? 'Ubah penerbangan' : 'Tambah penerbangan'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Salin sebagai baru</button>' : ''}</div>
+  <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
   <div class="grid2">
   <form class="card" id="ff" autocomplete="off">
     <div class="row">
-      <div><label for="date">Tarikh</label><input type="date" id="date" required value="${esc(v.date)}"></div>
-      <div><label for="ac_type">Jenis pesawat</label><input id="ac_type" list="dl1" required value="${esc(v.ac_type)}"></div>
-      <div><label for="tail">No. pesawat</label><input id="tail" list="dl2" placeholder="M30-14" required value="${esc(v.tail)}"></div>
+      <div><label for="date">Date</label><input type="date" id="date" required value="${esc(v.date)}"></div>
+      <div><label for="ac_type">Aircraft type</label><input id="ac_type" list="dl1" required value="${esc(v.ac_type)}"></div>
+      <div><label for="tail">Aircraft no.</label><input id="tail" list="dl2" placeholder="M30-14" required value="${esc(v.tail)}"></div>
     </div>
     <div class="row">
       <div><label for="captain">Captain / 1st Pilot</label><input id="captain" list="dl3" placeholder="MEJ …" value="${esc(v.captain)}"></div>
@@ -286,24 +287,24 @@ function viewAdd(m) {
     </div>
     <div class="row">
       <div><label for="callsign">Callsign / misi</label><input id="callsign" list="dl5" placeholder="RMF 182A" value="${esc(v.callsign)}"></div>
-      <div style="grid-column:span 2"><label for="route">Laluan</label><input id="route" placeholder="SZB-BKI-LBU-SZB" value="${esc(v.route)}"></div>
+      <div style="grid-column:span 2"><label for="route">Route</label><input id="route" placeholder="SZB-BKI-LBU-SZB" value="${esc(v.route)}"></div>
     </div>
-    <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(s => `<button type="button" class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ undur</button></div>
+    <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(s => `<button type="button" class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ back</button></div>
     <div class="zone">
-      <h3>Masa penerbangan</h3>
+      <h3>Flight time</h3>
       <div class="row" style="margin-bottom:8px">
-        <div><label for="tot">Jumlah (jam)</label><input id="tot" type="number" step="0.1" min="0" inputmode="decimal" placeholder="9.1" value="${f ? h1(tot(f)) : ''}"></div>
-        <div><label for="night">Daripadanya malam</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0.0" value="${f ? f1(night(f)) : ''}"></div>
-        <div><label for="cap">Kolum Captain (8)</label><input id="cap" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(f.cap) : ''}"></div>
+        <div><label for="tot">Total (hrs)</label><input id="tot" type="number" step="0.1" min="0" inputmode="decimal" placeholder="9.1" value="${f ? h1(tot(f)) : ''}"></div>
+        <div><label for="night">Of which night</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0.0" value="${f ? f1(night(f)) : ''}"></div>
+        <div><label for="cap">Captain column (8)</label><input id="cap" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(f.cap) : ''}"></div>
       </div>
-      <label>Peranan anda</label>
+      <label>Your role</label>
       <div class="seg" id="role">${[['1','1st Pilot'],['2','2nd Pilot'],['3','Dual'],['m','Manual']].map(([k, l]) => `<button type="button" data-r="${k}">${l}</button>`).join('')}</div>
-      <div id="manual" style="display:none;margin-top:10px"><div class="hint">Isi terus kolum 1–6.</div>
-        <div class="row" style="margin-top:6px">${COLS.map((k, i) => `<div><label for="m_${k}">(${i + 1}) ${i < 3 ? 'Hari' : 'Malam'} ${COLN[i]}</label><input id="m_${k}" type="number" step="0.1" min="0" value="${f ? f1(f[k]) : ''}"></div>`).join('')}</div>
+      <div id="manual" style="display:none;margin-top:10px"><div class="hint">Fill columns 1–6 directly.</div>
+        <div class="row" style="margin-top:6px">${COLS.map((k, i) => `<div><label for="m_${k}">(${i + 1}) ${i < 3 ? 'Day' : 'Night'} ${COLN[i]}</label><input id="m_${k}" type="number" step="0.1" min="0" value="${f ? f1(f[k]) : ''}"></div>`).join('')}</div>
       </div>
       <div class="row" style="margin:10px 0 0">
-        <div><label for="ldg_day">Landing hari</label><input id="ldg_day" type="number" min="0" step="1" inputmode="numeric" value="${f?.ldg_day || ''}"></div>
-        <div><label for="ldg_night">Landing malam</label><input id="ldg_night" type="number" min="0" step="1" inputmode="numeric" value="${f?.ldg_night || ''}"></div>
+        <div><label for="ldg_day">Day landings</label><input id="ldg_day" type="number" min="0" step="1" inputmode="numeric" value="${f?.ldg_day || ''}"></div>
+        <div><label for="ldg_night">Night landings</label><input id="ldg_night" type="number" min="0" step="1" inputmode="numeric" value="${f?.ldg_night || ''}"></div>
       </div>
     </div>
     <div class="zone">
@@ -312,18 +313,18 @@ function viewAdd(m) {
         <div><label for="sim">Sim (9)</label><input id="sim" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(f.sim) : ''}"></div>
         <div><label for="act">Act (10)</label><input id="act" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(f.act) : ''}"></div>
       </div>
-      <label>Approach: tekan untuk tambah, tekan dalam senarai untuk kurangkan</label>
+      <label>Approaches: tap to add, tap one in the list to remove</label>
       <div class="chips" id="appBtns">${APPS.map(t => `<button type="button" class="chip" data-a="${t}">+ ${t}</button>`).join('')}</div>
       <div class="chips" id="appList"></div>
     </div>
-    <div class="row"><div><label for="remarks">Catatan (tak masuk buku)</label><input id="remarks" value="${esc(v.remarks)}"></div></div>
+    <div class="row"><div><label for="remarks">Remarks (not printed)</label><input id="remarks" value="${esc(v.remarks)}"></div></div>
     <div class="btns">
-      <button class="btn" type="submit" id="save">${f ? 'Simpan perubahan' : 'Simpan penerbangan'}</button>
-      <a class="btn ghost" href="#${f ? 'log' : 'home'}">Batal</a>
-      ${f ? '<button class="btn danger" type="button" id="del">Padam</button>' : ''}
+      <button class="btn" type="submit" id="save">${f ? 'Save changes' : 'Save flight'}</button>
+      <a class="btn ghost" href="#${f ? 'log' : 'home'}">Cancel</a>
+      ${f ? '<button class="btn danger" type="button" id="del">Delete</button>' : ''}
     </div>
   </form>
-  <div class="card" style="position:sticky;top:12px"><h2>Tulis dalam buku begini</h2><div class="scroll"><table id="prev"></table></div><p class="hint">Baris ini sama susunan dengan logbook: kiri (Bulan → Duty) dan kanan (kolum 1–12).</p></div>
+  <div class="card" style="position:sticky;top:12px"><h2>Write it in your book like this</h2><div class="scroll"><table id="prev"></table></div><p class="hint">Same order as your logbook: left page (Month → Duty) and right page (columns 1–12).</p></div>
   </div>
   ${['dl1','dl2','dl3','dl4','dl5'].map((id, i) => `<datalist id="${id}">${lists.dl[i].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`).join('')}`;
   setRole(role); drawApps();
@@ -336,15 +337,15 @@ function viewAdd(m) {
   if (f) {
     let armed = 0;
     $('#del').onclick = async () => {
-      if (Date.now() - armed > 3000) { armed = Date.now(); $('#del').textContent = 'Tekan lagi untuk padam'; return; }
-      try { await store.del(f.id); flights = flights.filter(x => x.id !== f.id); writeCache(); editId = null; toast('Dipadam'); go('log'); } catch (e) { toast('Gagal padam: ' + errMsg(e)); }
+      if (Date.now() - armed > 3000) { armed = Date.now(); $('#del').textContent = 'Tap again to delete'; return; }
+      try { await store.del(f.id); flights = flights.filter(x => x.id !== f.id); writeCache(); editId = null; toast('Deleted'); go('log'); } catch (e) { toast('Could not delete: ' + errMsg(e)); }
     };
-    $('#dup').onclick = () => { editId = null; $('#date').value = today(); $('#save').textContent = 'Simpan penerbangan'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Tambah penerbangan (salinan)'; preview(); };
+    $('#dup').onclick = () => { editId = null; $('#date').value = today(); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
   }
   form.onsubmit = async e => {
     e.preventDefault();
     const c = computeCols();
-    if (!COLS.some(k => c[k] > 0)) { toast('Masukkan jumlah masa'); $('#tot').focus(); return; }
+    if (!COLS.some(k => c[k] > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
     const up = id => $('#' + id).value.trim().toUpperCase();
     const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim() };
     const btn = $('#save'); btn.disabled = true;
@@ -352,10 +353,10 @@ function viewAdd(m) {
       const saved = await store.save(rec);
       const i = flights.findIndex(x => x.id === saved.id); if (i >= 0) flights[i] = saved; else flights.push(saved);
       writeCache();
-      toast(editId ? 'Perubahan disimpan' : 'Penerbangan disimpan ✓');
+      toast(editId ? 'Changes saved' : 'Flight saved ✓');
       const wasEdit = !!editId; editId = null;
       if (wasEdit) go('log'); else { render(); scrollTo(0, 0); }
-    } catch (err) { toast('Gagal simpan: ' + errMsg(err)); btn.disabled = false; }
+    } catch (err) { toast('Could not save: ' + errMsg(err)); btn.disabled = false; }
   };
 }
 function suggestions() {
@@ -385,14 +386,14 @@ function preview() {
   const c = computeCols(), t = r1(COLS.reduce((a, k) => a + c[k], 0)), dt = ($('#date').value || '--').split('-');
   const up = id => esc($('#' + id).value.trim().toUpperCase());
   const duty = [up('callsign'), $('#route').value.trim() ? '(' + up('route') + ')' : ''].filter(Boolean).join(' ');
-  const cells = [['Bulan', dt[1] ? MON[+dt[1] - 1] : ''], ['Tarikh', esc(dt[2])], ['Type', up('ac_type')], ['No.', up('tail')], ['Captain', up('captain')], ['Co-pilot', up('copilot')], ['Duty', duty]]
+  const cells = [['Month', dt[1] ? MON[+dt[1] - 1] : ''], ['Date', esc(dt[2])], ['Type', up('ac_type')], ['No.', up('tail')], ['Captain', up('captain')], ['Co-pilot', up('copilot')], ['Duty', duty]]
     .concat(COLS.map((k, i) => ['(' + (i + 1) + ')', f1(c[k])]))
     .concat([['(7)', '<b>' + f1(t) + '</b>'], ['(8)', f1($('#cap').value)], ['(9)', f1($('#sim').value)], ['(10)', f1($('#act').value)], ['(11)', esc(apps.map(a => a.t).join(', '))], ['(12)', esc(apps.map(a => pad(a.n)).join(', '))]]);
   $('#prev').innerHTML = cells.map(([h, v]) => `<tr><th style="text-align:left">${h}</th><td class="l">${v || '<span class="hint">–</span>'}</td></tr>`).join('');
 }
 
 /* ================= log (book view) ================= */
-const HEAD = `<tr><th rowspan="2">Bulan</th><th rowspan="2">Tarikh</th><th rowspan="2">Type</th><th rowspan="2">No.</th><th rowspan="2">Captain / 1st Pilot</th><th rowspan="2">Co-pilot</th><th rowspan="2">Duty</th><th colspan="3">Day flying</th><th colspan="3">Night flying</th><th rowspan="2">Total<br>(7)</th><th rowspan="2">Capt<br>(8)</th><th rowspan="2">Sim<br>(9)</th><th rowspan="2">Act<br>(10)</th><th rowspan="2">Type<br>(11)</th><th rowspan="2">No<br>(12)</th></tr><tr>${COLN.map((c, i) => `<th>${c}<br>(${i + 1})</th>`).join('')}</tr>`;
+const HEAD = `<tr><th rowspan="2">Month</th><th rowspan="2">Date</th><th rowspan="2">Type</th><th rowspan="2">No.</th><th rowspan="2">Captain / 1st Pilot</th><th rowspan="2">Co-pilot</th><th rowspan="2">Duty</th><th colspan="3">Day flying</th><th colspan="3">Night flying</th><th rowspan="2">Total<br>(7)</th><th rowspan="2">Capt<br>(8)</th><th rowspan="2">Sim<br>(9)</th><th rowspan="2">Act<br>(10)</th><th rowspan="2">Type<br>(11)</th><th rowspan="2">No<br>(12)</th></tr><tr>${COLN.map((c, i) => `<th>${c}<br>(${i + 1})</th>`).join('')}</tr>`;
 function rowHtml(f) {
   const d = f.date.split('-'), duty = [f.callsign, f.route ? '(' + f.route + ')' : ''].filter(Boolean).join(' ');
   return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.copilot)}</td><td class="l">${esc(duty)}</td>${COLS.map(k => `<td>${f1(f[k])}</td>`).join('')}<td><b>${f1(tot(f))}</b></td><td>${f1(f.cap)}</td><td>${f1(f.sim)}</td><td>${f1(f.act)}</td><td>${esc((f.approaches || []).map(a => a.t).join(', '))}</td><td>${esc((f.approaches || []).map(a => pad(a.n)).join(', '))}</td></tr>`;
@@ -401,14 +402,14 @@ const totRow = (cls, label, s, extra = '') => `<tr class="${cls}"><td colspan="7
 function viewLog(m) {
   const all = sorted(), yrs = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
   if (!yrs.includes(ui.year)) ui.year = yrs[0] || '';
-  m.innerHTML = `<div class="head"><h1>Buku log</h1><a class="btn" href="#add">Tambah</a></div>
+  m.innerHTML = `<div class="head"><h1>Logbook</h1><a class="btn" href="#add">Add flight</a></div>
   <div class="btns noprint" style="margin-bottom:16px">
-    <select id="yr" style="width:auto" aria-label="Tahun">${yrs.map(y => `<option ${y === ui.year ? 'selected' : ''}>${y}</option>`).join('')}<option value="*" ${ui.year === '*' ? 'selected' : ''}>Semua tahun</option></select>
-    <input id="q" type="search" placeholder="Cari captain, no. pesawat, laluan…" value="${esc(ui.q)}" style="flex:1;min-width:200px;width:auto">
-    <a class="btn ghost" href="#print">Cetak PDF</a>
+    <select id="yr" style="width:auto" aria-label="Year">${yrs.map(y => `<option ${y === ui.year ? 'selected' : ''}>${y}</option>`).join('')}<option value="*" ${ui.year === '*' ? 'selected' : ''}>All years</option></select>
+    <input id="q" type="search" placeholder="Search captain, aircraft no., route…" value="${esc(ui.q)}" style="flex:1;min-width:200px;width:auto">
+    <a class="btn ghost" href="#print">Print PDF</a>
   </div><div id="book"></div>`;
   const draw = () => {
-    if (!all.length) { $('#book').innerHTML = '<div class="empty">Belum ada penerbangan. <a href="#add">Tambah yang pertama</a>.</div>'; return; }
+    if (!all.length) { $('#book').innerHTML = '<div class="empty">No flights yet. <a href="#add">Add your first</a>.</div>'; return; }
     const q = ui.q.trim().toUpperCase(), run = bfTotals(), months = {};
     all.forEach(f => (months[f.date.slice(0, 7)] = months[f.date.slice(0, 7)] || []).push(f));
     let html = '';
@@ -417,9 +418,9 @@ function viewLog(m) {
       if (ui.year !== '*' && k.slice(0, 4) !== ui.year) return;
       const shown = q ? list.filter(f => [f.captain, f.tail, f.route, f.callsign, f.copilot, f.remarks].join(' ').toUpperCase().includes(q)) : list;
       if (q && !shown.length) return;
-      html = `<div class="month"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sortie · ${h1(s.t)} jam · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${HEAD}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Ringkasan untuk bulan ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
+      html = `<div class="month"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sorties · ${h1(s.t)} hrs · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${HEAD}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Summary for ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
     });
-    $('#book').innerHTML = html || '<div class="empty">Tiada padanan.</div>';
+    $('#book').innerHTML = html || '<div class="empty">No matches.</div>';
     bindRecent($('#book'));
   };
   draw();
@@ -440,7 +441,7 @@ function rangeOf() {
 }
 function hbars(obj, unit = '', limit = 8) {
   const e = Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, limit), max = Math.max(1, ...e.map(x => x[1]));
-  if (!e.length) return '<p class="hint">Tiada data.</p>';
+  if (!e.length) return '<p class="hint">No data.</p>';
   return e.map(([k, v]) => `<div class="hbar"><span title="${esc(k)}">${esc(k)}</span><span class="t"><i style="width:${(v / max) * 100}%"></i></span><b>${unit === 'h' ? h1(v) : v}</b></div>`).join('');
 }
 function viewStats(m) {
@@ -451,29 +452,29 @@ function viewStats(m) {
   const first = list[0]?.date.slice(0, 7), lastK = (list[list.length - 1]?.date || today()).slice(0, 7);
   const spanM = first ? (+lastK.slice(0, 4) - +first.slice(0, 4)) * 12 + (+lastK.slice(5) - +first.slice(5)) + 1 : 12;
   const years = {}; list.forEach(f => addTo(years[f.date.slice(0, 4)] = years[f.date.slice(0, 4)] || zero(), f));
-  const chips = [['12m', '12 bulan'], ['ytd', 'Tahun ini'], ['ly', 'Tahun lepas'], ['all', 'Semua'], ['custom', 'Pilih tarikh']];
-  m.innerHTML = `<div class="head"><h1>Statistik</h1></div>
+  const chips = [['12m', '12 months'], ['ytd', 'This year'], ['ly', 'Last year'], ['all', 'All time'], ['custom', 'Custom dates']];
+  m.innerHTML = `<div class="head"><h1>Stats</h1></div>
   <div class="chips" id="rng" style="margin-bottom:10px">${chips.map(([k, l]) => `<button class="chip ${ui.range === k ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
-  ${ui.range === 'custom' ? `<div class="row" style="max-width:420px"><div><label for="sf">Dari</label><input type="date" id="sf" value="${esc(ui.from)}"></div><div><label for="stt">Hingga</label><input type="date" id="stt" value="${esc(ui.to)}"></div></div>` : ''}
+  ${ui.range === 'custom' ? `<div class="row" style="max-width:420px"><div><label for="sf">From</label><input type="date" id="sf" value="${esc(ui.from)}"></div><div><label for="stt">To</label><input type="date" id="stt" value="${esc(ui.to)}"></div></div>` : ''}
   <div class="stack">
     <div class="kpis">
-      <div class="kpi hero"><b class="num">${h1(s.t)}</b><span>Jam dalam tempoh</span></div>
-      <div class="kpi"><b class="num">${s.n}</b><span>Sortie · purata ${s.n ? h1(s.t / s.n) : '0.0'} jam</span></div>
-      <div class="kpi"><b class="num">${h1(nightT)}</b><span>Malam · ${s.t ? Math.round(nightT / s.t * 100) : 0}%</span></div>
-      <div class="kpi"><b class="num">${h1(s.sim + s.act)}</b><span>Instrumen · ${Object.values(s.apps).reduce((x, y) => x + y, 0)} approach</span></div>
+      <div class="kpi hero"><b class="num">${h1(s.t)}</b><span>Hours in period</span></div>
+      <div class="kpi"><b class="num">${s.n}</b><span>Sorties · avg ${s.n ? h1(s.t / s.n) : '0.0'} hrs</span></div>
+      <div class="kpi"><b class="num">${h1(nightT)}</b><span>Night · ${s.t ? Math.round(nightT / s.t * 100) : 0}%</span></div>
+      <div class="kpi"><b class="num">${h1(s.sim + s.act)}</b><span>Instrument · ${Object.values(s.apps).reduce((x, y) => x + y, 0)} approaches</span></div>
     </div>
-    <div class="card"><h2>${spanM <= 24 ? 'Jam ikut bulan' : 'Jam ikut tahun'}</h2>${spanM <= 24 ? colsChart(monthSeries(list, lastK, Math.max(6, Math.min(24, spanM))), today().slice(0, 7)) : colsChartYears(years)}</div>
-    <div class="card"><h2>Peranan</h2><div class="split">${roleT.map(([l, v, c]) => `<i style="width:${s.t ? v / s.t * 100 : 0}%;background:${c}" title="${l}"></i>`).join('')}</div>
-      <div class="row" style="margin:10px 0 0">${roleT.map(([l, v, c]) => `<div><span class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c}"></span> ${l}</span><br><b class="num">${h1(v)}</b> <span class="hint">jam</span></div>`).join('')}<div><span class="hint">Landing hari / malam</span><br><b class="num">${s.ldd} / ${s.ldn}</b></div></div></div>
+    <div class="card"><h2>${spanM <= 24 ? 'Hours by month' : 'Hours by year'}</h2>${spanM <= 24 ? colsChart(monthSeries(list, lastK, Math.max(6, Math.min(24, spanM))), today().slice(0, 7)) : colsChartYears(years)}</div>
+    <div class="card"><h2>Role</h2><div class="split">${roleT.map(([l, v, c]) => `<i style="width:${s.t ? v / s.t * 100 : 0}%;background:${c}" title="${l}"></i>`).join('')}</div>
+      <div class="row" style="margin:10px 0 0">${roleT.map(([l, v, c]) => `<div><span class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c}"></span> ${l}</span><br><b class="num">${h1(v)}</b> <span class="hint">hrs</span></div>`).join('')}<div><span class="hint">Landings day / night</span><br><b class="num">${s.ldd} / ${s.ldn}</b></div></div></div>
     <div class="grid3">
-      <div class="card"><h3>Jam ikut no. pesawat</h3>${hbars(by(f => f.tail), 'h')}</div>
-      <div class="card"><h3>Jam bersama captain</h3>${hbars(by(f => f.captain), 'h')}</div>
-      <div class="card"><h3>Stesen paling kerap (sortie)</h3>${hbars(st)}</div>
-      <div class="card"><h3>Jam ikut jenis pesawat</h3>${hbars(by(f => f.ac_type), 'h')}</div>
-      <div class="card"><h3>Jam ikut callsign</h3>${hbars(by(f => (f.callsign || '').split(' ')[0]), 'h')}</div>
-      <div class="card"><h3>Approach ikut jenis</h3>${hbars(s.apps)}</div>
+      <div class="card"><h3>Hours by aircraft no.</h3>${hbars(by(f => f.tail), 'h')}</div>
+      <div class="card"><h3>Hours with captain</h3>${hbars(by(f => f.captain), 'h')}</div>
+      <div class="card"><h3>Most visited stations (sorties)</h3>${hbars(st)}</div>
+      <div class="card"><h3>Hours by aircraft type</h3>${hbars(by(f => f.ac_type), 'h')}</div>
+      <div class="card"><h3>Hours by callsign</h3>${hbars(by(f => (f.callsign || '').split(' ')[0]), 'h')}</div>
+      <div class="card"><h3>Approaches by type</h3>${hbars(s.apps)}</div>
     </div>
-    <div class="card"><h2>Ringkasan tahunan</h2><div class="scroll"><table><tr><th>Tahun</th><th>Sortie</th><th>Hari</th><th>Malam</th><th>Jumlah</th><th>Captain</th><th>Sim</th><th>Act</th></tr>${Object.keys(years).sort().reverse().map(y => { const v = years[y]; return `<tr><td><b>${y}</b></td><td>${v.n}</td><td>${h1(v.d1 + v.d2 + v.dd)}</td><td>${h1(v.n1 + v.n2 + v.nd)}</td><td><b>${h1(v.t)}</b></td><td>${f1(v.cap)}</td><td>${f1(v.sim)}</td><td>${f1(v.act)}</td></tr>`; }).join('') || '<tr><td colspan="8">Tiada data</td></tr>'}</table></div></div>
+    <div class="card"><h2>Yearly summary</h2><div class="scroll"><table><tr><th>Year</th><th>Sorties</th><th>Day</th><th>Night</th><th>Total</th><th>Captain</th><th>Sim</th><th>Act</th></tr>${Object.keys(years).sort().reverse().map(y => { const v = years[y]; return `<tr><td><b>${y}</b></td><td>${v.n}</td><td>${h1(v.d1 + v.d2 + v.dd)}</td><td>${h1(v.n1 + v.n2 + v.nd)}</td><td><b>${h1(v.t)}</b></td><td>${f1(v.cap)}</td><td>${f1(v.sim)}</td><td>${f1(v.act)}</td></tr>`; }).join('') || '<tr><td colspan="8">No data</td></tr>'}</table></div></div>
   </div>`;
   $('#rng').onclick = e => { const c = e.target.closest('[data-k]'); if (c) { ui.range = c.dataset.k; saveUi(); viewStats(m); } };
   if ($('#sf')) { $('#sf').onchange = e => { ui.from = e.target.value; saveUi(); viewStats(m); }; $('#stt').onchange = e => { ui.to = e.target.value; saveUi(); viewStats(m); }; }
@@ -499,8 +500,8 @@ function buildSheets(fromK, toK, perPage) {
     const bf = { ...run };
     p.forEach(l => { if (l.f) Object.assign(run, plus(run, sumOf([l.f]))); });
     const yr = p.find(l => l.f)?.f.date.slice(0, 4) || '';
-    const body = p.map(l => l.f ? rowHtml(l.f) : `<tr class="sum"><td colspan="7" class="l">Ringkasan untuk bulan ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(settings.unit)} · Jenis: ${esc([...l.s.types].join(', '))}<br><span class="sig">Pegawai Laksana ……………………  Pegawai Memerintah ……………………  Tarikh ………  T/Tangan ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
-    return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Muka ${i + 1} / ${pages.length}</span></div><table>${HEAD}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
+    const body = p.map(l => l.f ? rowHtml(l.f) : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(settings.unit)} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
+    return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Page ${i + 1} / ${pages.length}</span></div><table>${HEAD}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
   });
 }
 function viewPrint(m) {
@@ -510,16 +511,16 @@ function viewPrint(m) {
   if (!ui.pTo || !ks.includes(ui.pTo)) ui.pTo = ks[ks.length - 1] || '';
   const opt = sel => ks.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${monLabel(k)}</option>`).join('');
   m.innerHTML = `<div class="printzone">
-  <div class="head"><h1>Cetak PDF ikut format buku</h1></div>
+  <div class="head"><h1>Print PDF in logbook format</h1></div>
   ${ks.length ? `<div class="card" style="margin-bottom:16px">
     <div class="row">
-      <div><label for="pf">Dari bulan</label><select id="pf">${opt(ui.pFrom)}</select></div>
-      <div><label for="pt">Hingga bulan</label><select id="pt">${opt(ui.pTo)}</select></div>
-      <div><label for="pr">Baris setiap muka</label><input id="pr" type="number" min="8" max="40" value="${ui.rows}"></div>
+      <div><label for="pf">From month</label><select id="pf">${opt(ui.pFrom)}</select></div>
+      <div><label for="pt">To month</label><select id="pt">${opt(ui.pTo)}</select></div>
+      <div><label for="pr">Rows per page</label><input id="pr" type="number" min="8" max="40" value="${ui.rows}"></div>
     </div>
-    <div class="btns"><button class="btn" id="doPrint">Cetak / Simpan PDF</button><span class="hint">Pilih "Save as PDF" dalam tetingkap cetak. A4 landskap. B/F dan C/F dikira setiap muka.</span></div>
+    <div class="btns"><button class="btn" id="doPrint">Print / Save PDF</button><span class="hint">Choose "Save as PDF" in the print window. A4 landscape. B/F and C/F on every page.</span></div>
   </div>
-  <div class="sheets preview-sheets" id="sheets"></div>` : '<div class="empty">Tiada penerbangan untuk dicetak.</div>'}
+  <div class="sheets preview-sheets" id="sheets"></div>` : '<div class="empty">No flights to print.</div>'}
   </div>`;
   if (!ks.length) return;
   const draw = () => { const a = ui.pFrom <= ui.pTo ? [ui.pFrom, ui.pTo] : [ui.pTo, ui.pFrom]; $('#sheets').innerHTML = buildSheets(a[0], a[1], Math.max(8, Math.min(40, +ui.rows || 22))).join(''); };
@@ -530,32 +531,168 @@ function viewPrint(m) {
   $('#doPrint').onclick = () => window.print();
 }
 
+/* ================= scan (photos / PDF of paper logbook) ================= */
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const SK = 'lb.scan.draft';
+let scan = { pages: [], rows: [], sums: [], bf: null, busy: false, msg: '' };
+try { const d = JSON.parse(localStorage.getItem(SK) || 'null'); if (d) { scan.rows = d.rows || []; scan.sums = d.sums || []; scan.bf = d.bf || null; } } catch (e) {}
+const saveDraft = () => { try { localStorage.setItem(SK, JSON.stringify({ rows: scan.rows, sums: scan.sums, bf: scan.bf })); } catch (e) {} };
+function loadScript(src) { return new Promise((ok, no) => { if ($(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
+function canvasToJpeg(c) { return c.toDataURL('image/jpeg', 0.85); }
+function fitCanvas(w, h, max = 2200) { const k = Math.min(1, max / Math.max(w, h)); const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); return c; }
+async function imageToJpeg(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
+  if (!bmp) throw new Error(file.name + ': this image format is not supported. Use JPG or PNG.');
+  const c = fitCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return canvasToJpeg(c);
+}
+async function pdfToJpegs(file) {
+  await loadScript(PDFJS + 'pdf.min.js');
+  const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise, out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), k = 2200 / Math.max(v0.width, v0.height), v = pg.getViewport({ scale: k });
+    const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; out.push(canvasToJpeg(c));
+  }
+  return out;
+}
+const rowTotal = r => r1(COLS.reduce((a, k) => a + (+r[k] || 0), 0));
+const dupKeyOf = f => f.date + '|' + (f.tail || '').toUpperCase() + '|' + h1(tot(f));
+function viewScan(m) {
+  if (DEMO) { m.innerHTML = '<div class="head"><h1>Scan logbook</h1></div><div class="card"><p>Scanning reads your paper logbook pages with AI. It needs a signed-in account.</p><a class="btn" href="./">Sign in / create account</a></div>'; return; }
+  const have = new Set(flights.map(dupKeyOf));
+  const nSel = scan.rows.filter(r => r.keep).length;
+  m.innerHTML = `<div class="head"><h1>Scan logbook</h1></div>
+  <div class="stack">
+    <div class="card">
+      <h2>1. Add page photos or a PDF</h2>
+      <p class="hint">Photograph each page flat, in good light, with the whole page in frame. Add the left page, then its right page (or one photo of the whole spread). A PDF is read two pages at a time, in order.</p>
+      <div class="btns">
+        <label class="btn" for="scCam">Take photo</label><input id="scCam" type="file" accept="image/*" capture="environment" hidden>
+        <label class="btn ghost" for="scFile" style="color:var(--blue2)">Choose photos or PDF</label><input id="scFile" type="file" accept="image/*,application/pdf" multiple hidden>
+        <div style="width:9em"><label for="scYear">Year (if not on page)</label><input id="scYear" inputmode="numeric" placeholder="${new Date().getFullYear()}" value="${esc(ui.scanYear || '')}"></div>
+      </div>
+      <div class="thumbs" id="scThumbs">${scan.pages.map((p, i) => `<figure><img src="${p}" alt="Page ${i + 1}"><figcaption>${i + 1} <button class="chip" data-rm="${i}" aria-label="Remove page ${i + 1}">✕</button></figcaption></figure>`).join('')}</div>
+      <div class="btns" style="margin-top:12px"><button class="btn" id="scGo" ${scan.pages.length && !scan.busy ? '' : 'disabled'}>Read ${scan.pages.length || ''} page${scan.pages.length === 1 ? '' : 's'}</button>${scan.pages.length ? '<button class="btn ghost" id="scClr">Clear pages</button>' : ''}<span class="hint" id="scMsg">${esc(scan.msg)}</span></div>
+    </div>
+    ${scan.rows.length ? `<div class="card">
+      <h2>2. Check what was read</h2>
+      <p class="hint">Fix anything that is wrong, untick rows you don't want, then import. <span class="tag low">Low</span> rows were hard to read. Rows already in your logbook are unticked.</p>
+      ${scanChecks()}
+      <div class="scroll"><table class="rv"><tr><th>✓</th><th>Date</th><th>Type</th><th>No.</th><th>Captain</th><th>Co-pilot</th><th>Callsign</th><th>Route</th>${COLN.map((c, i) => `<th>(${i + 1})</th>`).join('')}<th>(7)</th><th>(8)</th><th>Sim</th><th>Act</th><th>Approaches</th><th>Read</th></tr>
+      ${scan.rows.map((r, i) => { const dup = have.has(dupKeyOf(r)), bad = r.total != null && Math.abs(rowTotal(r) - r.total) > 0.05; return `<tr class="${r.confidence === 'low' ? 'lowrow' : ''}" data-i="${i}">
+        <td><input type="checkbox" data-f="keep" ${r.keep ? 'checked' : ''} aria-label="Import row ${i + 1}"></td>
+        <td><input type="date" data-f="date" value="${esc(r.date)}"></td>
+        ${['ac_type', 'tail', 'captain', 'copilot', 'callsign', 'route'].map(k => `<td><input data-f="${k}" value="${esc(r[k])}" class="${k === 'captain' || k === 'route' ? 'w' : ''}"></td>`).join('')}
+        ${[...COLS, 'tsum', 'cap', 'sim', 'act'].map(k => k === 'tsum' ? `<td data-t class="${bad ? 'warn' : ''}" title="${bad ? 'Columns add up to ' + h1(rowTotal(r)) + ', book says ' + h1(r.total) : ''}"><b>${h1(rowTotal(r))}</b>${bad ? ' ⚠' : ''}</td>` : `<td><input class="n" data-f="${k}" inputmode="decimal" value="${esc(f1(r[k]))}"></td>`).join('')}
+        <td><input data-f="apps" class="w" value="${esc((r.approaches || []).map(a => a.t + ' ' + a.n).join(', '))}" placeholder="ILS 1, VOR 2"></td>
+        <td><span class="tag ${esc(r.confidence)}" title="${esc(r.issues)}">${esc(r.confidence)}</span>${dup ? ' <span class="hint">in logbook</span>' : ''}${r.issues ? `<br><small class="hint">${esc(r.issues)}</small>` : ''}</td></tr>`; }).join('')}
+      </table></div>
+      <div class="btns" style="margin-top:14px"><button class="btn" id="scImp" ${nSel ? '' : 'disabled'}>Import ${nSel} flight${nSel === 1 ? '' : 's'}</button><button class="btn danger" id="scDiscard">Discard results</button>
+      ${scan.bf && scan.bf.present ? '<button class="btn ghost" id="scBf">Use the page’s B/F as my Totals brought forward</button>' : ''}</div>
+    </div>` : ''}
+  </div>`;
+  const addFiles = async files => {
+    scan.msg = 'Preparing pages…'; $('#scMsg').textContent = scan.msg;
+    try { for (const f of files) { if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) scan.pages.push(...await pdfToJpegs(f)); else scan.pages.push(await imageToJpeg(f)); } scan.msg = ''; }
+    catch (e) { scan.msg = errMsg(e); }
+    viewScan(m);
+  };
+  $('#scCam').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  $('#scFile').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
+  $('#scYear').onchange = e => { ui.scanYear = e.target.value.trim(); saveUi(); };
+  $('#scThumbs').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { scan.pages.splice(+b.dataset.rm, 1); viewScan(m); } };
+  if ($('#scClr')) $('#scClr').onclick = () => { scan.pages = []; viewScan(m); };
+  $('#scGo').onclick = () => runScan(m);
+  if (!scan.rows.length) return;
+  const tbl = $('.rv', m);
+  tbl.addEventListener('change', e => {
+    const el = e.target, tr = el.closest('tr[data-i]'); if (!tr) return;
+    const r = scan.rows[+tr.dataset.i], k = el.dataset.f;
+    if (k === 'keep') r.keep = el.checked;
+    else if (k === 'apps') r.approaches = el.value.split(',').map(x => x.trim()).filter(Boolean).map(x => { const mm = x.match(/^(.*?)\s*[x×]?\s*(\d+)$/); return mm ? { t: mm[1].trim().toUpperCase(), n: +mm[2] || 1 } : { t: x.toUpperCase(), n: 1 }; });
+    else if ([...COLS, 'cap', 'sim', 'act'].includes(k)) r[k] = el.value.trim() === '' ? null : r1(el.value);
+    else r[k] = k === 'date' ? el.value : el.value.trim().toUpperCase();
+    saveDraft();
+    // update in place so the next field keeps focus
+    if (COLS.includes(k)) { const td = $('td[data-t]', tr), bad = r.total != null && Math.abs(rowTotal(r) - r.total) > 0.05; td.className = bad ? 'warn' : ''; td.innerHTML = '<b>' + h1(rowTotal(r)) + '</b>' + (bad ? ' ⚠' : ''); }
+    const n = scan.rows.filter(x => x.keep).length, b = $('#scImp'); b.disabled = !n; b.textContent = `Import ${n} flight${n === 1 ? '' : 's'}`;
+  });
+  $('#scDiscard').onclick = () => { if (!$('#scDiscard').dataset.armed) { $('#scDiscard').dataset.armed = 1; $('#scDiscard').textContent = 'Tap again to discard'; return; } scan.rows = []; scan.sums = []; scan.bf = null; saveDraft(); viewScan(m); };
+  if ($('#scBf')) $('#scBf').onclick = async () => {
+    const b = scan.bf, bf = {}; BFK.forEach(([k]) => bf[k] = r1(b[k]));
+    const ns = { ...settings, bf, bf_note: 'From scanned page' };
+    try { await store.saveSettings(ns); settings = ns; writeCache(); toast('Totals brought forward updated'); } catch (e) { toast('Failed: ' + errMsg(e)); }
+  };
+  $('#scImp').onclick = async () => {
+    const rows = scan.rows.filter(r => r.keep && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+    const skipped = scan.rows.filter(r => r.keep).length - rows.length;
+    const recs = rows.map(r => { const o = { date: r.date, ac_type: r.ac_type || 'C130H-30', tail: r.tail, captain: r.captain, copilot: r.copilot || 'SELF', callsign: r.callsign, route: r.route, role: 'm', cap: r1(r.cap), sim: r1(r.sim), act: r1(r.act), approaches: r.approaches || [], ldg_day: 0, ldg_night: 0, remarks: '' }; COLS.forEach(k => o[k] = r1(r[k])); const nz = COLS.filter(k => o[k] > 0); if (nz.length && nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.length && nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.length && nz.every(k => k === 'dd' || k === 'nd')) o.role = '3'; return o; });
+    $('#scImp').disabled = true;
+    try {
+      const saved = await store.insertMany(recs); flights.push(...saved); writeCache();
+      scan.rows = scan.rows.filter(r => !(r.keep && /^\d{4}-\d{2}-\d{2}$/.test(r.date))); if (!scan.rows.length) { scan.sums = []; scan.bf = null; } saveDraft();
+      toast(saved.length + (saved.length === 1 ? ' flight' : ' flights') + ' imported' + (skipped ? ` · ${skipped} need a date` : '')); viewScan(m);
+    } catch (e) { toast('Import failed: ' + errMsg(e)); $('#scImp').disabled = false; }
+  };
+}
+function scanChecks() {
+  if (!scan.sums.length) return '';
+  const by = {}; scan.rows.forEach(r => { const k = (r.date || '').slice(0, 7); by[k] = (by[k] || 0) + rowTotal(r); });
+  return '<ul class="list checks">' + scan.sums.filter(s => s.total != null).map(s => { const got = r1(by[s.month] || 0), ok = Math.abs(got - s.total) < 0.05; return `<li><span>${ok ? '✓' : '⚠'} ${esc(/^\d{4}-\d{2}$/.test(s.month) ? monLabel(s.month) : s.month)} summary in book: <b>${h1(s.total)}</b> hrs</span><span class="${ok ? 'ok' : 'warn'}">${ok ? 'rows match' : 'rows add up to ' + h1(got)}</span></li>`; }).join('') + '</ul>';
+}
+async function runScan(m) {
+  const pages = scan.pages.slice(), groups = [];
+  for (let i = 0; i < pages.length; i += 2) groups.push(pages.slice(i, i + 2));
+  scan.busy = true; const have = new Set(flights.map(dupKeyOf)); let added = 0, failed = 0;
+  const say = t => { scan.msg = t; const el = $('#scMsg'); if (el) el.textContent = t; };
+  $('#scGo').disabled = true;
+  for (let g = 0; g < groups.length; g++) {
+    say(`Reading pages ${g * 2 + 1}–${g * 2 + groups[g].length} of ${pages.length}… (about a minute)`);
+    try {
+      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { images: groups[g].map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })), year_hint: ui.scanYear || '' } });
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (e) {} throw new Error(msg); }
+      const res = data.result || {};
+      (res.rows || []).forEach(r => { const o = { ...r, approaches: (r.approaches || []).map(a => ({ t: String(a.type || '').toUpperCase(), n: a.count || 1 })) }; o.keep = !have.has(dupKeyOf(o)) && rowTotal(o) > 0; scan.rows.push(o); added++; });
+      (res.month_summaries || []).forEach(s => scan.sums.push(s));
+      if (res.brought_forward?.present && !scan.bf) scan.bf = res.brought_forward;
+      saveDraft();
+    } catch (e) { failed++; toast(errMsg(e)); }
+  }
+  scan.busy = false;
+  if (added) scan.pages = [];
+  scan.rows.sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
+  saveDraft();
+  scan.msg = added ? `${added} rows read${failed ? `, ${failed} scan(s) failed` : ''}. Check them below.` : (failed ? 'Scan failed. See the message above.' : 'No flights found on these pages.');
+  if (curRoute() === 'scan') viewScan(m);
+}
+
 /* ================= settings ================= */
 function viewSettings(m) {
   const b = settings.bf || {};
-  m.innerHTML = `<div class="head"><h1>Tetapan</h1></div>
+  m.innerHTML = `<div class="head"><h1>Settings</h1></div>
   <div class="stack">
     <div class="grid2">
       <form class="card" id="sf1">
-        <h2>Profil</h2>
-        <div class="row"><div><label for="rank">Pangkat</label><input id="rank" value="${esc(settings.rank)}" placeholder="KAPT"></div><div><label for="full_name">Nama</label><input id="full_name" value="${esc(settings.full_name)}"></div></div>
+        <h2>Profile</h2>
+        <div class="row"><div><label for="rank">Rank</label><input id="rank" value="${esc(settings.rank)}" placeholder="CAPT"></div><div><label for="full_name">Name</label><input id="full_name" value="${esc(settings.full_name)}"></div></div>
         <div class="row"><div><label for="unit">Unit</label><input id="unit" value="${esc(settings.unit)}"></div></div>
         <h2 style="margin-top:8px">Totals brought forward</h2>
-        <p class="hint">Angka B/F dari muka surat buku <b>sebelum</b> penerbangan pertama dalam app ini.</p>
+        <p class="hint">The B/F figures from your logbook page <b>before</b> the first flight in this app.</p>
         <div class="row">${BFK.map(([k, l]) => `<div><label for="bf_${k}">${l}</label><input id="bf_${k}" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(b[k]))}"></div>`).join('')}</div>
-        <div class="row"><div><label for="bf_note">Catatan B/F</label><input id="bf_note" value="${esc(settings.bf_note)}" placeholder="B/F sebelum JAN 2025"></div></div>
-        <button class="btn" type="submit">Simpan tetapan</button>
+        <div class="row"><div><label for="bf_note">B/F note</label><input id="bf_note" value="${esc(settings.bf_note)}" placeholder="B/F before JAN 2025"></div></div>
+        <button class="btn" type="submit">Save settings</button>
       </form>
       <div class="stack">
-        <div class="card"><h2>Pasang di phone</h2>
-          <p><b>iPhone / iPad (Safari):</b> tekan butang Share, kemudian pilih <b>Add to Home Screen</b>.<br><b>Android (Chrome):</b> tekan menu ⋮, kemudian pilih <b>Install app</b>.</p>
-          <button class="btn ghost" id="inst" ${deferredInstall ? '' : 'style="display:none"'}>Pasang sekarang</button></div>
-        <div class="card"><h2>Import & eksport</h2>
-          <p class="hint">Import CSV daripada app Logbook C-130H lama (butang "Muat turun CSV"), atau daripada fail Excel yang disimpan sebagai CSV.</p>
+        <div class="card"><h2>Install on your phone</h2>
+          <p><b>iPhone / iPad (Safari):</b> tap Share, then <b>Add to Home Screen</b>.<br><b>Android (Chrome):</b> tap the ⋮ menu, then <b>Install app</b>.</p>
+          <button class="btn ghost" id="inst" ${deferredInstall ? '' : 'style="display:none"'}>Install now</button></div>
+        <div class="card"><h2>Import & export</h2>
+          <p class="hint">Import a CSV from the old Logbook C-130H page (its "Download CSV" button), or an Excel sheet saved as CSV. For paper pages, use <a href="#scan">Scan logbook</a>.</p>
           <div class="btns"><label class="btn ghost" for="imp" style="color:var(--blue2)">Import CSV</label><input type="file" id="imp" accept=".csv,.txt,text/csv" hidden>
-          <button class="btn ghost" id="expCsv">Eksport CSV</button><button class="btn ghost" id="expJson">Backup JSON</button></div></div>
-        <div class="card"><h2>Akaun</h2><p class="hint">${DEMO ? 'Mod demo: data disimpan dalam pelayar ini sahaja.' : 'Log masuk sebagai ' + esc(user?.email)}</p>
-          <div class="btns"><a class="btn ghost" href="#print">Cetak PDF</a>${DEMO ? '<a class="btn" href="./">Log masuk / daftar</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Log keluar</button>'}</div></div>
+          <button class="btn ghost" id="expCsv">Export CSV</button><button class="btn ghost" id="expJson">Backup JSON</button></div></div>
+        <div class="card"><h2>Account</h2><p class="hint">${DEMO ? 'Demo mode: data is kept in this browser only.' : 'Signed in as ' + esc(user?.email)}</p>
+          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
       </div>
     </div>
   </div>`;
@@ -563,7 +700,7 @@ function viewSettings(m) {
     e.preventDefault();
     const bf = {}; BFK.forEach(([k]) => bf[k] = r1($('#bf_' + k).value));
     const ns = { ...settings, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
-    try { await store.saveSettings(ns); settings = ns; writeCache(); shell(); render(); toast('Tetapan disimpan'); } catch (err) { toast('Gagal: ' + errMsg(err)); }
+    try { await store.saveSettings(ns); settings = ns; writeCache(); shell(); render(); toast('Settings saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
   if ($('#inst')) $('#inst').onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $('#inst').style.display = 'none'; };
   $('#expCsv').onclick = () => download('logbook-' + today() + '.csv', csvText(), 'text/csv');
@@ -596,10 +733,10 @@ function parseCsv(text) {
 }
 async function importCsv(text) {
   const rows = parseCsv(text.replace(/^\uFEFF/, ''));
-  if (rows.length < 2) return toast('Fail kosong');
+  if (rows.length < 2) return toast('The file is empty');
   const h = rows[0].map(x => x.trim().toLowerCase()), ix = re => h.findIndex(x => re.test(x));
   const I = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), capt: ix(/^captain$|1st pilot/), copi: ix(/co-?pilot/), call: ix(/callsign/), route: ix(/route|laluan/), c: COLS.map((_, i) => ix(new RegExp('\\(' + (i + 1) + '\\)'))), cap: ix(/\(8\)/), sim: ix(/\(9\)|^sim/), act: ix(/\(10\)|^act/), at: ix(/\(11\)|app type/), an: ix(/\(12\)|app no/), ld: ix(/ldg day/), ln: ix(/ldg night/), rmk: ix(/remark|catatan/) };
-  if (I.date < 0 || I.c.some(x => x < 0)) return toast('Format CSV tak dikenali: perlu kolum Date dan (1)–(6)');
+  if (I.date < 0 || I.c.some(x => x < 0)) return toast('CSV format not recognised: it needs Date and (1)–(6) columns');
   const g = (r, i) => i >= 0 ? (r[i] || '').trim() : '';
   const recs = rows.slice(1).map(r => {
     let d = g(r, I.date); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]);
@@ -610,17 +747,17 @@ async function importCsv(text) {
     const nz = COLS.filter(k => o[k] > 0); if (nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.every(k => k === 'dd' || k === 'nd')) o.role = '3';
     return o;
   }).filter(Boolean);
-  if (!recs.length) return toast('Tiada baris sah dijumpai');
+  if (!recs.length) return toast('No valid rows found');
   const dupKey = f => f.date + '|' + f.tail + '|' + h1(tot(f));
   const have = new Set(flights.map(dupKey)), fresh = recs.filter(f => !have.has(dupKey(f)));
   const d = document.createElement('dialog');
-  d.innerHTML = `<h2>Import ${recs.length} penerbangan?</h2><p>${fresh.length} baru, ${recs.length - fresh.length} sudah ada (tarikh, no. pesawat dan jam sama) dan akan dilangkau.<br>Jumlah jam baru: <b>${h1(fresh.reduce((a, f) => a + tot(f), 0))}</b></p><div class="btns"><button class="btn" id="go" ${fresh.length ? '' : 'disabled'}>Import</button><button class="btn ghost" id="no">Batal</button></div>`;
+  d.innerHTML = `<h2>Import ${recs.length} flights?</h2><p>${fresh.length} new, ${recs.length - fresh.length} already in your logbook (same date, aircraft no. and hours) will be skipped.<br>New hours: <b>${h1(fresh.reduce((a, f) => a + tot(f), 0))}</b></p><div class="btns"><button class="btn" id="go" ${fresh.length ? '' : 'disabled'}>Import</button><button class="btn ghost" id="no">Cancel</button></div>`;
   document.body.appendChild(d); d.showModal();
   $('#no', d).onclick = () => { d.close(); d.remove(); };
   $('#go', d).onclick = async () => {
     $('#go', d).disabled = true;
-    try { const saved = await store.insertMany(fresh); flights.push(...saved); writeCache(); toast(saved.length + ' penerbangan diimport'); d.close(); d.remove(); go('log'); }
-    catch (e) { toast('Gagal import: ' + errMsg(e)); $('#go', d).disabled = false; }
+    try { const saved = await store.insertMany(fresh); flights.push(...saved); writeCache(); toast(saved.length + (saved.length === 1 ? ' flight' : ' flights') + ' imported'); d.close(); d.remove(); go('log'); }
+    catch (e) { toast('Import failed: ' + errMsg(e)); $('#go', d).disabled = false; }
   };
 }
 
@@ -637,12 +774,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 async function startApp() {
   readCache();
   if (flights.length || DEMO) { shell(); render(); }
-  try { await loadAll(); } catch (e) { toast(navigator.onLine ? 'Gagal muat data: ' + errMsg(e) : 'Luar talian: papar data simpanan'); }
+  try { await loadAll(); } catch (e) { toast(navigator.onLine ? 'Could not load data: ' + errMsg(e) : 'Offline: showing saved data'); }
   shell(); render();
 }
 async function boot() {
   if (DEMO) { startApp(); return; }
-  if (!window.supabase || !CFG.supabaseUrl) { $('#app').innerHTML = '<div class="splash"><b>AVTR Logbook</b><span>Tak dapat sambung. Semak internet dan cuba lagi.</span></div>'; return; }
+  if (!window.supabase || !CFG.supabaseUrl) { $('#app').innerHTML = '<div class="splash"><b>AVTR Logbook</b><span>Cannot connect. Check your internet and try again.</span></div>'; return; }
   sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   sb.auth.onAuthStateChange((ev, session) => {
     if (ev === 'PASSWORD_RECOVERY') setTimeout(askNewPassword, 300);

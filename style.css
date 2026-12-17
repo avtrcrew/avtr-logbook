@@ -139,3 +139,22 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
  .sheets .sheet .sh{display:flex;justify-content:space-between;margin-bottom:3pt;font-weight:600}
  .sheets .sheet .sig{color:#b0001e;font-weight:500;font-size:6.8pt}
 }
+
+/* scan */
+.thumbs{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.thumbs figure{margin:0;width:120px}
+.thumbs img{width:120px;height:150px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.thumbs figcaption{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:4px}
+.rv{font-size:13px}
+.rv td{padding:3px}
+.rv input{min-height:36px;padding:5px 6px;font-size:14px;margin:0;width:7.5em}
+.rv input.n{width:4.2em;text-align:center}
+.rv input.w{width:12em}
+.rv input[type=checkbox]{width:22px;min-height:22px}
+.rv tr.lowrow td{background:light-dark(#fff4e5,#3a2a12)}
+.rv td.warn,.checks .warn{color:var(--red);font-weight:600}
+.checks .ok{color:light-dark(#137333,#7ddc93);font-weight:600}
+.checks{margin-bottom:12px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--zone)}
+.tag.low{background:light-dark(#ffe1b3,#5a3d10)}
+.tag.high{background:light-dark(#d9f2df,#173d22)}

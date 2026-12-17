@@ -1,17 +1,22 @@
 # AVTR Logbook
 
-Web app logbook juruterbang (PWA) — boleh dipasang di phone melalui "Add to Home Screen".
+A pilot logbook web app (PWA) — install it on your phone with "Add to Home Screen".
 
-- **Tambah penerbangan**: jumlah masa + masa malam + peranan → jam diagih ke kolum 1–6 secara automatik.
-- **Buku log**: susun ikut bulan dengan B/F, ringkasan bulan dan C/F.
-- **Statistik**: jam ikut bulan/tahun, no. pesawat, captain, stesen, callsign, approach.
-- **Cetak PDF**: A4 landskap ikut format logbook (B/F & C/F setiap muka, kotak ringkasan bulan).
-- **Import/eksport CSV**, backup JSON, mod demo (`?demo`).
+- **Add flight**: total time + night time + role → hours are split into columns 1–6 automatically.
+- **Logbook**: grouped by month with B/F, monthly summary and C/F.
+- **Stats**: hours by month/year, aircraft no., captain, station, callsign, approaches.
+- **Scan logbook**: photos or a PDF of paper logbook pages are read by AI (Claude) into rows you check and import.
+- **Print PDF**: A4 landscape in logbook format (B/F & C/F on every page, monthly summary rows).
+- **CSV import/export**, JSON backup, demo mode (`?demo`).
 
-## Teknikal
-- Fail statik (HTML/CSS/JS tanpa build), dihoskan di GitHub Pages.
-- Data & login: Supabase (`config.js`). Setiap table dilindungi Row Level Security — user hanya nampak data sendiri.
-- `sw.js` cache app shell supaya boleh dibuka tanpa internet.
+## How it works
+- Static files (HTML/CSS/JS, no build step) served by GitHub Pages.
+- Data and sign-in: Supabase (`config.js`). Every table has row level security — each user sees only their own rows.
+- `supabase/functions/scan-logbook`: Supabase Edge Function that sends page images to the Claude API and returns structured rows.
+- `sw.js` caches the app shell so it opens offline.
 
-## Setup Supabase (sekali sahaja)
-Authentication → URL Configuration → **Site URL** = alamat GitHub Pages app ini, dan tambah alamat yang sama dalam **Redirect URLs**.
+## One-time setup
+1. Supabase → Authentication → URL Configuration: **Site URL** = this app's GitHub Pages address; add the same address to **Redirect URLs**.
+2. Supabase → Edge Functions → Secrets:
+   - `ANTHROPIC_API_KEY` — an Anthropic API key (console.anthropic.com).
+   - `SCAN_ALLOWED_EMAILS` — the email(s) allowed to scan, comma-separated (stops strangers using your API credit).

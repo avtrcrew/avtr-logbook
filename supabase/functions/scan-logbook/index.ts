@@ -1,0 +1,130 @@
+// Reads photos / PDF pages of a paper pilot logbook with Claude vision and returns the rows as JSON.
+// Secrets (Supabase dashboard -> Edge Functions -> Secrets):
+//   ANTHROPIC_API_KEY     your Anthropic API key
+//   SCAN_ALLOWED_EMAILS   comma-separated emails allowed to scan (protects your API credit)
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import Anthropic from "npm:@anthropic-ai/sdk@1.16.0";
+import { createClient } from "npm:@supabase/supabase-js@2.99.3";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+const num = { type: ["number", "null"] };
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["year", "brought_forward", "rows", "month_summaries", "notes"],
+  properties: {
+    year: { type: ["string", "null"], description: "Year written in the page header, e.g. 2024" },
+    brought_forward: {
+      type: "object",
+      additionalProperties: false,
+      required: ["present", "d1", "d2", "dd", "n1", "n2", "nd", "total", "cap", "sim", "act"],
+      properties: { present: { type: "boolean" }, d1: num, d2: num, dd: num, n1: num, n2: num, nd: num, total: num, cap: num, sim: num, act: num },
+    },
+    rows: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["date", "ac_type", "tail", "captain", "copilot", "callsign", "route", "d1", "d2", "dd", "n1", "n2", "nd", "total", "cap", "sim", "act", "approaches", "confidence", "issues"],
+        properties: {
+          date: { type: "string", description: "YYYY-MM-DD, or empty string if unreadable" },
+          ac_type: { type: "string" }, tail: { type: "string" }, captain: { type: "string" }, copilot: { type: "string" },
+          callsign: { type: "string" }, route: { type: "string", description: "Stations joined with '-', e.g. SZB-BKI-SZB" },
+          d1: num, d2: num, dd: num, n1: num, n2: num, nd: num, total: num, cap: num, sim: num, act: num,
+          approaches: {
+            type: "array",
+            items: { type: "object", additionalProperties: false, required: ["type", "count"], properties: { type: { type: "string" }, count: { type: "integer" } } },
+          },
+          confidence: { type: "string", enum: ["high", "medium", "low"] },
+          issues: { type: "string", description: "What was hard to read or guessed; empty if nothing" },
+        },
+      },
+    },
+    month_summaries: {
+      type: "array",
+      description: "Monthly summary boxes (e.g. 'Ringkasan untuk bulan') with the totals written in them",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["month", "d1", "d2", "dd", "n1", "n2", "nd", "total", "sim", "act"],
+        properties: { month: { type: "string", description: "YYYY-MM" }, d1: num, d2: num, dd: num, n1: num, n2: num, nd: num, total: num, sim: num, act: num },
+      },
+    },
+    notes: { type: "string" },
+  },
+};
+
+const PROMPT = `These images are pages of a handwritten military pilot logbook (two-page spread; each image may show the whole spread or one page, in order: a left page is followed by its right page).
+
+Columns, left page: Month | Date | Aircraft Type and Mark | No. (tail) | Captain or 1st Pilot | Co-pilot / 2nd Pilot / Pupil or Crew | Duty.
+Right page: Day flying 1st Pilot (1), 2nd Pilot (2), Dual (3) | Night flying 1st Pilot (4), 2nd Pilot (5), Dual (6) | Flight time Total cols 1-6 (7), Captain (8) | Instrument flying Sim (9), Act (10) | I/F approaches Type (11), No (12) | Spare (13)(14).
+
+Return one row per flight, in page order. Rules:
+- Match each right-page line to the left-page line at the same height. Rows keep the same vertical order on both pages.
+- Skip lines that are not flights: "Totals brought forward", "Totals carried forward", monthly summary boxes (e.g. "Ringkasan untuk bulan", "Pegawai Laksana", "Pegawai Memerintah", signatures, stamps), "Intentionally left blank".
+- Put the "Totals brought forward" figures in brought_forward (present=false if not on these pages), and each monthly summary box's totals in month_summaries.
+- Duty is usually "CALLSIGN (ROUTE)", e.g. "RMF 182A (SZB-BKI-LBU-SZB)": callsign = "RMF 182A", route = "SZB-BKI-LBU-SZB". Keep anything else in callsign.
+- Date: combine the row's month and day with the page's Year header into YYYY-MM-DD. Ditto marks repeat the value above.
+- Names, callsigns and codes in UPPER CASE as written (e.g. "MEJ SHAHRIL", "SELF"). Several names separated by " / ".
+- Hours are decimals with one place (e.g. 9.1). Blank cells are null. If total (7) is blank, leave it null.
+- Approaches: each type with its count, e.g. ILS 01 -> {type:"ILS",count:1}; several lines in one cell are several entries.
+- Never invent a value. If a cell is unreadable, use null or "" and say so in issues, and lower confidence.`;
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!apiKey) return json({ error: "Scanning is not set up: add the ANTHROPIC_API_KEY secret in Supabase." }, 503);
+
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+  });
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return json({ error: "Please sign in again." }, 401);
+  const allowed = (Deno.env.get("SCAN_ALLOWED_EMAILS") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!allowed.includes((user.email ?? "").toLowerCase())) {
+    return json({ error: "Scanning is not enabled for this account. Add your email to the SCAN_ALLOWED_EMAILS secret in Supabase." }, 403);
+  }
+
+  let body: { images?: { media_type: string; data: string }[]; year_hint?: string };
+  try { body = await req.json(); } catch { return json({ error: "Bad request body" }, 400); }
+  const images = (body.images ?? []).filter((i) => ["image/jpeg", "image/png", "image/webp"].includes(i.media_type) && i.data);
+  if (!images.length || images.length > 4) return json({ error: "Send 1 to 4 page images per scan." }, 400);
+
+  const client = new Anthropic({ apiKey });
+  try {
+    const stream = client.beta.messages.stream({
+      model: "claude-opus-5-5",
+      max_tokens: 32000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
+      messages: [{
+        role: "user",
+        content: [
+          ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.media_type as "image/jpeg", data: i.data } })),
+          { type: "text" as const, text: PROMPT + (body.year_hint ? `\nIf no Year is visible, use ${String(body.year_hint).slice(0, 4)}.` : "") },
+        ],
+      }],
+    });
+    const msg = await stream.finalMessage();
+    if (msg.stop_reason === "refusal") return json({ error: "The page could not be read (request declined). Try a clearer photo." }, 422);
+    if (msg.stop_reason === "max_tokens") return json({ error: "Too many rows in one scan. Send fewer pages at a time." }, 422);
+    const text = msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
+    return json({ result: JSON.parse(text), usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens } });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) return json({ error: "The Anthropic API key is not valid." }, 502);
+    if (e instanceof Anthropic.RateLimitError) return json({ error: "Too many scans right now. Wait a minute and try again." }, 429);
+    if (e instanceof Anthropic.BadRequestError) return json({ error: "The image was rejected: " + e.message }, 400);
+    if (e instanceof Anthropic.APIError) return json({ error: `AI service error (${e.status}). Try again.` }, 502);
+    if (e instanceof SyntaxError) return json({ error: "Could not understand the result. Try again." }, 502);
+    return json({ error: "Scan failed: " + String((e as Error)?.message ?? e) }, 500);
+  }
+});

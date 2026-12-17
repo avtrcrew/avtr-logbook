@@ -1,7 +1,7 @@
 {
   "name": "AVTR Logbook",
   "short_name": "Logbook",
-  "description": "Logbook juruterbang: isi penerbangan, statistik dan cetak PDF ikut format buku.",
+  "description": "Pilot logbook: log flights, see your stats, scan paper pages and print in logbook format.",
   "start_url": "./#home",
   "scope": "./",
   "display": "standalone",
