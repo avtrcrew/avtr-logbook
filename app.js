@@ -132,15 +132,14 @@ const IC = {
   stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'
 };
-const PLANE = '<svg viewBox="0 0 480 300" aria-label="Pesawat angkut empat enjin dilihat dari atas" fill="none"><g stroke="#fff" stroke-width="3" stroke-linejoin="round"><path d="M240 20c10 0 14 14 14 34v66l170 40v22l-170-18v62l46 26v16l-60-12-60 12v-16l46-26v-62l-170 18v-22l170-40V54c0-20 4-34 14-34z" fill="rgba(255,255,255,.12)"/><rect x="120" y="128" width="18" height="34" rx="6"/><rect x="168" y="118" width="18" height="34" rx="6"/><rect x="294" y="118" width="18" height="34" rx="6"/><rect x="342" y="128" width="18" height="34" rx="6"/></g><g stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-dasharray="4 8"><path d="M20 280h440"/><path d="M20 250h440"/></g></svg>';
 
 /* ================= auth ================= */
 function viewAuth(mode = 'login', note = '') {
   $('#app').innerHTML = `
   <div class="auth">
     <div class="art">
-      <div><div class="brand">AVTR Logbook</div><p style="opacity:.85;max-width:34em">Isi penerbangan dalam 30 saat. Jam diagih ikut kolum buku, statistik dikira sendiri, dan PDF dicetak ikut format logbook.</p></div>
-      ${PLANE}
+      <div><p style="opacity:.85;max-width:34em">Isi penerbangan dalam 30 saat. Jam diagih ikut kolum buku, statistik dikira sendiri, dan PDF dicetak ikut format logbook.</p></div>
+      <img src="icons/logo.jpg" alt="AVTR Logbook">
       <div class="hint" style="color:#fff;opacity:.8">Data anda disimpan dalam akaun anda sendiri. Hanya anda yang boleh baca.</div>
     </div>
     <div class="form">
@@ -194,7 +193,7 @@ const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h 
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
-    <div class="bar"><a class="brand" href="#home">AVTR Logbook</a><div class="who">${DEMO ? 'Mod demo · <a href="./" style="color:#fff">log masuk</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
+    <div class="bar"><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a><div class="who">${DEMO ? 'Mod demo · <a href="./" style="color:#fff">log masuk</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
     <nav class="tabs">${Object.entries(ROUTES).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
@@ -448,7 +447,7 @@ function viewStats(m) {
   const [a, b] = rangeOf(), list = sorted().filter(f => f.date >= a && f.date <= b), s = sumOf(list);
   const by = (fn, val = tot) => { const o = {}; list.forEach(f => { const k = fn(f); if (k) o[k] = (o[k] || 0) + val(f); }); return o; };
   const st = {}; list.forEach(f => new Set((f.route || '').split(/[-\s]+/).filter(Boolean)).forEach(x => st[x] = (st[x] || 0) + 1));
-  const nightT = s.n1 + s.n2 + s.nd, roleT = [['1st Pilot', s.d1 + s.n1, '#1240e0'], ['2nd Pilot', s.d2 + s.n2, '#5b7cff'], ['Dual', s.dd + s.nd, '#c4122f']];
+  const nightT = s.n1 + s.n2 + s.nd, roleT = [['1st Pilot', s.d1 + s.n1, '#d81e27'], ['2nd Pilot', s.d2 + s.n2, '#9aa0a8'], ['Dual', s.dd + s.nd, '#2f7dff']];
   const first = list[0]?.date.slice(0, 7), lastK = (list[list.length - 1]?.date || today()).slice(0, 7);
   const spanM = first ? (+lastK.slice(0, 4) - +first.slice(0, 4)) * 12 + (+lastK.slice(5) - +first.slice(5)) + 1 : 12;
   const years = {}; list.forEach(f => addTo(years[f.date.slice(0, 4)] = years[f.date.slice(0, 4)] || zero(), f));
