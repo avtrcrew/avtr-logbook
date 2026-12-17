@@ -72,46 +72,63 @@ function guessType(tail, cur) {
   const n = t => flights.filter(f => f.ac_type === t && (f.tail || '').toUpperCase().startsWith(m[0].reg.toUpperCase())).length;
   return m.filter(a => a.reg.length === m[0].reg.length).sort((a, b) => n(b.type) - n(a.type))[0].type;
 }
-const SIL_KINDS = [['c130', '4-engine transport'], ['c130x', '4-engine, stretched'], ['pc7', 'Single-engine trainer'], ['kingair', 'Twin turboprop'], ['jet', 'Jet transport'], ['fighter', 'Fighter'], ['heli', 'Helicopter']];
-// Top-view planforms, nose up, drawn in a -60..60 box. Props get class "pr" so they can spin.
+const SIL_KINDS = [['c130', 'C-130H Hercules'], ['c130x', 'C-130H-30 Hercules (stretched)'], ['pc7', 'Pilatus PC-7 Mk II'], ['kingair', 'Beechcraft King Air 350i'], ['jet', 'Jet transport (generic)'], ['fighter', 'Fighter (generic)'], ['heli', 'Helicopter (generic)']];
+const padTail = t => String(t || '').trim().toUpperCase().replace(/^(.*\D)(\d)$/, '$10$2'); // M101-1 -> M101-01
+/* Top-view planforms drawn to each aircraft's real proportions (span, length, engine and tail positions), nose up.
+   About 2.8 units per metre for the C-130 (span 40.4 m), 11 for the PC-7 Mk II (10.2 m), 6.35 for the King Air 350i (17.65 m). */
+const fx = n => +n.toFixed(2);
+const mir = right => { const l = right.slice().reverse().map(([x, y]) => [-x, y]); return [...right, ...l].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]); };
+const poly = pts => 'M' + pts.map(p => fx(p[0]) + ' ' + fx(p[1])).join(' L') + ' Z';
+function smooth(pts) { // closed Catmull-Rom curve through the points
+  const n = pts.length; let d = `M${fx(pts[0][0])} ${fx(pts[0][1])}`;
+  for (let i = 0; i < n; i++) { const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n]; d += ` C${fx(p1[0] + (p2[0] - p0[0]) / 6)} ${fx(p1[1] + (p2[1] - p0[1]) / 6)} ${fx(p2[0] - (p3[0] - p1[0]) / 6)} ${fx(p2[1] - (p3[1] - p1[1]) / 6)} ${fx(p2[0])} ${fx(p2[1])}`; }
+  return d + ' Z';
+}
+const PR = (x, y, r, sp = 1.3) => `<circle cx="${x}" cy="${y + .6}" r="${sp}"/><g transform="translate(${x} ${y})"><rect class="pr" x="${-r}" y="-.7" width="${2 * r}" height="1.4" rx=".7"/></g>`;
 function silSvg(kind, label = '') {
-  const prop = (x, y, w) => `<g transform="translate(${x} ${y})"><rect class="pr" x="${-w}" y="-0.9" width="${2 * w}" height="1.8" rx=".9"/></g>`;
-  const nac = (x, y1, y2, w = 2.6) => `<rect x="${x - w}" y="${y1}" width="${2 * w}" height="${y2 - y1}" rx="${w}"/>`;
-  const fus = (top, bot, w, tw = 2.5) => `<path d="M0 ${top} C${w * .7} ${top} ${w} ${top + 6} ${w} ${top + 13} L${w} ${bot - 16} L${tw} ${bot} L${-tw} ${bot} L${-w} ${bot - 16} L${-w} ${top + 13} C${-w} ${top + 6} ${-w * .7} ${top} 0 ${top} Z"/>`;
-  const wing = (span, y, root, tip, sweep = 0) => `<path d="M${-span} ${y - tip / 2 + sweep} L-6 ${y - root / 2} L6 ${y - root / 2} L${span} ${y - tip / 2 + sweep} L${span} ${y + tip / 2 + sweep} L6 ${y + root / 2} L-6 ${y + root / 2} L${-span} ${y + tip / 2 + sweep} Z"/>`;
-  const glass = (y, h, w = 3.2) => `<ellipse class="gl" cx="0" cy="${y}" rx="${w}" ry="${h}"/>`;
   let g = '';
   if (kind === 'c130' || kind === 'c130x') {
-    const L = kind === 'c130x' ? 6 : 0;
-    g = fus(-46 - L, 44 + L, 7) + wing(57, -8 - L / 2, 13, 6) + wing(21, 40 + L, 8, 5) +
-      [-36, -19, 19, 36].map(x => nac(x, -20 - L / 2, 2 - L / 2)).join('') + [-36, -19, 19, 36].map(x => prop(x, -21 - L / 2, 8)).join('') + glass(-40 - L, 3, 4.5);
+    // C-130H: span 40.4 m, length 29.8 m; -30 adds 2.5 m ahead of the wing and 2.0 m behind it. High wing: drawn over the fuselage.
+    const F = kind === 'c130x' ? 7 : 0, A = kind === 'c130x' ? 5.6 : 0, yW = -9 + (F - A) / 2, yN = yW - 32 - F, yT = yW + 50.6 + A;
+    const fus = mir([[0, yN], [2.8, yN + .7], [4.7, yN + 2.6], [5.8, yN + 5.5], [6.1, yN + 9], [6.1, yW], [6.1, yW + 12 + A / 2], [6.1, yW + 21 + A], [5.5, yW + 29 + A], [4, yW + 37 + A], [2.3, yW + 45 + A], [1.2, yT - .5], [0, yT]]);
+    const wing = mir([[0, yW], [55, yW + .8], [56.6, yW + 2.4], [56.6, yW + 6.4], [55, yW + 8.3], [30, yW + 13.6], [0, yW + 13.6]]);
+    const y0 = yW + 35.5 + A, stab = mir([[0, y0], [20.6, y0 + 3.6], [22, y0 + 5.2], [21.6, y0 + 7.8], [19.5, y0 + 8.6], [0, y0 + 12]]);
+    g = `<path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.7" y="${yW + 19 + A}" width="1.4" height="${yT - yW - 20 - A}" rx=".7"/>
+      <path class="gl" d="M-4.6 ${yN + 5.3} Q0 ${yN + 3.2} 4.6 ${yN + 5.3} L5 ${yN + 7.2} Q0 ${yN + 5.4} -5 ${yN + 7.2} Z"/>
+      <path d="${poly(wing)}"/>` + [13.6, 27.4].map(x => [x, -x]).flat().map(x => `<rect x="${x - 1.9}" y="${yW - 9.5}" width="3.8" height="${20 + (Math.abs(x) < 20 ? 2 : 0)}" rx="1.9"/>` + PR(x, yW - 10.6, 5.7)).join('');
   } else if (kind === 'pc7') {
-    g = wing(46, -2, 16, 7) + fus(-42, 40, 5.5, 2) + wing(17, 34, 7, 5) + glass(-16, 9, 3.2) + prop(0, -44, 11);
+    // PC-7 Mk II: span 10.2 m, length 10.2 m, long tandem canopy, low wing with swept leading edge.
+    const fus = mir([[0, -55.5], [2.4, -54.6], [4, -51.5], [5.4, -47], [6.2, -40], [6.3, -28], [6.1, -14], [5.8, -2], [5.2, 10], [4, 24], [2.6, 37], [1.6, 49], [0, 53]]);
+    const wing = mir([[0, -19.5], [53.5, -9.5], [55.8, -8], [56, -2], [54.5, .3], [0, 4.5]]);
+    const stab = mir([[0, 38.5], [19.6, 43.2], [21, 44.6], [21, 48], [19.6, 49.4], [0, 51]]);
+    const can = mir([[0, -30], [1.9, -27], [2.8, -19], [2.8, -6], [2.3, 0], [0, 2.5]]);
+    g = `<path d="${poly(wing)}"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.6" y="26" width="1.2" height="26" rx=".6"/><path class="gl" d="${smooth(can)}"/><path class="dk" d="M-3.3 -12 L3.3 -12" stroke-width="1"/>` + PR(0, -56.6, 13, 1.8);
   } else if (kind === 'kingair') {
-    g = wing(50, -2, 14, 6) + fus(-46, 42, 6, 2) + nac(-16, -20, 8, 3) + nac(16, -20, 8, 3) + prop(-16, -21, 10) + prop(16, -21, 10) + wing(19, 43, 6, 4.5) + glass(-38, 3, 4);
+    // King Air 350i: span 17.65 m, length 14.2 m, twin PT6A nacelles 2.6 m out, T-tail.
+    const fus = mir([[0, -45], [2.2, -44], [3.6, -41], [4.6, -36.5], [5.2, -31], [5.3, -24], [5.3, -6], [5.3, 9], [4.8, 18], [3.6, 27], [2.4, 35], [1.3, 41.5], [0, 44]]);
+    const wing = mir([[0, -10.5], [53.5, -6.6], [55.4, -5.8], [56.2, -3.6], [56.2, -1], [55, .3], [0, 4.8]]);
+    const stab = mir([[0, 33], [16.6, 37.4], [18, 38.6], [18, 41.6], [16.6, 42.6], [0, 44]]);
+    g = `<path d="${poly(wing)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.6" y="14" width="1.2" height="29" rx=".6"/>
+      <path class="gl" d="M-4.2 -35 Q0 -37.4 4.2 -35 L4.8 -32.4 Q0 -34.4 -4.8 -32.4 Z"/>` + [16.5, -16.5].map(x => `<rect x="${x - 2.6}" y="-23.5" width="5.2" height="36" rx="2.6"/>` + PR(x, -24.6, 8.5, 1.5)).join('') + `<path d="${poly(stab)}"/>`;
   } else if (kind === 'jet') {
-    g = fus(-50, 48, 6, 2) + wing(54, 4, 22, 6, 20) + wing(20, 42, 9, 4, 7) + nac(-20, 4, 16, 3.2) + nac(20, 4, 16, 3.2) + glass(-43, 3, 4);
+    g = `<path d="${poly(mir([[0, 6], [54, 24], [54, 28.5], [6, 19]]))}"/><path d="${poly(mir([[0, 40], [20, 49], [20, 52], [3, 48]]))}"/><path d="${smooth(mir([[0, -52], [3.4, -49.5], [5.4, -44], [5.8, -32], [5.8, 20], [4.6, 34], [2.4, 46], [0, 52]]))}"/><rect x="${-22.5}" y="8" width="5" height="14" rx="2.5"/><rect x="17.5" y="8" width="5" height="14" rx="2.5"/><path class="gl" d="M-3.8 -44 Q0 -46.4 3.8 -44 L4.2 -41.6 Q0 -43.6 -4.2 -41.6 Z"/>`;
   } else if (kind === 'fighter') {
-    g = `<path d="M0 -54 C4 -44 5 -30 6 -14 L40 22 L40 30 L8 26 L8 34 L20 46 L20 50 L3 48 L0 52 L-3 48 L-20 50 L-20 46 L-8 34 L-8 26 L-40 30 L-40 22 L-6 -14 C-5 -30 -4 -44 0 -54 Z"/>` + glass(-30, 8, 3);
+    g = `<path d="M0 -55 C4 -45 5 -30 6 -14 L40 22 L40 30 L8 26 L8 34 L20 46 L20 50 L3 48 L0 52 L-3 48 L-20 50 L-20 46 L-8 34 L-8 26 L-40 30 L-40 22 L-6 -14 C-5 -30 -4 -45 0 -55 Z"/><ellipse class="gl" cx="0" cy="-30" rx="3" ry="8"/>`;
   } else {
-    g = `<circle class="disc" cx="0" cy="-8" r="44"/><path d="M0 -28 C9 -28 11 -16 11 -6 C11 6 6 12 3 14 L2 48 L-2 48 L-3 14 C-6 12 -11 6 -11 -6 C-11 -16 -9 -28 0 -28 Z"/><rect x="-10" y="42" width="20" height="4" rx="2"/>` + glass(-17, 7, 6) +
-      `<g class="rot"><rect x="-46" y="-9.2" width="92" height="2.4" rx="1.2"/><rect x="-1.2" y="-54" width="2.4" height="92" rx="1.2"/></g>`;
+    g = `<circle class="disc" cx="0" cy="-8" r="44"/><path d="${smooth(mir([[0, -28], [7, -26], [11, -16], [11, -4], [7, 8], [3, 14], [2, 48], [0, 48]]))}"/><rect x="-10" y="42" width="20" height="4" rx="2"/><ellipse class="gl" cx="0" cy="-17" rx="6" ry="7"/>
+      <g class="rot"><rect x="-46" y="-9.2" width="92" height="2.4" rx="1.2"/><rect x="-1.2" y="-54" width="2.4" height="92" rx="1.2"/></g>`;
   }
   return `<svg class="sil" viewBox="-60 -60 120 120" role="img" aria-label="${esc(label)}">${g}</svg>`;
 }
-// Hours and sorties per type, in fleet order, then any other type flown.
-function fleetStats(list) {
-  const by = {}; list.forEach(f => { const t = f.ac_type || '?'; const o = by[t] || (by[t] = { h: 0, n: 0, last: '' }); o.h += tot(f); o.n++; if (f.date > o.last) o.last = f.date; });
-  const known = fleet().map(a => ({ ...a, ...(by[a.type] || { h: 0, n: 0, last: '' }) }));
-  const extra = Object.keys(by).filter(t => !fleetOf(t) && t !== '?').map(t => ({ type: t, reg: '', sil: 'c130', ...by[t] }));
-  return [...known, ...extra];
+// Aircraft flown, most recent first: hours, sorties and the years flown.
+function typeHistory(list) {
+  const by = {}; list.forEach(f => { const t = f.ac_type || ''; if (!t) return; const o = by[t] || (by[t] = { type: t, h: 0, n: 0, first: f.date, last: f.date }); o.h += tot(f); o.n++; if (f.date < o.first) o.first = f.date; if (f.date > o.last) o.last = f.date; });
+  return Object.values(by).map(o => ({ ...o, sil: fleetOf(o.type)?.sil || 'c130' })).sort((a, b) => b.last.localeCompare(a.last));
 }
-function fleetCards(list, opts = {}) {
-  const rows = fleetStats(list), max = Math.max(1, ...rows.map(r => r.h));
-  return `<div class="fleet">${rows.map(r => `<button type="button" class="ac" data-type="${esc(r.type)}">${silSvg(r.sil, r.type)}
-    <b>${esc(r.type)}</b><small>${r.reg ? esc(r.reg) + '··' : '&nbsp;'}</small>
-    <span class="num">${h1(r.h)}<i> hrs</i></span><small>${r.n} sortie${r.n === 1 ? '' : 's'}${r.last ? ' · ' + esc(r.last.slice(8) + ' ' + MON[+r.last.slice(5, 7) - 1] + ' ' + r.last.slice(2, 4)) : ''}</small>
-    <em style="--w:${r.h / max * 100}%"></em></button>`).join('')}${opts.add ? '<a class="ac add" href="#settings" data-goto="fleet"><span class="plus">+</span><b>Add aircraft</b><small>Your own type</small></a>' : ''}</div>`;
+const yrs = r => r.first.slice(0, 4) === r.last.slice(0, 4) ? r.first.slice(0, 4) : r.first.slice(0, 4) + '–' + r.last.slice(0, 4);
+function historyList(rows) {
+  if (!rows.length) return '<div class="empty">No flights yet.</div>';
+  return '<ul class="list achist">' + rows.map(r => `<li><span class="mini">${silSvg(r.sil, r.type)}</span><span class="grow"><b>${esc(r.type)}</b><br><small>${yrs(r)} · ${r.n} sortie${r.n === 1 ? '' : 's'}</small></span><b class="num">${h1(r.h)}<small> hrs</small></b></li>`).join('') + '</ul>';
 }
 
 /* ================= data layers ================= */
@@ -171,7 +188,7 @@ function demoSeed() {
   const now = new Date();
   for (let i = 0; i < 26; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i * 13 - 2), t = r1(2 + ((i * 37) % 80) / 10), n = r1(i % 3 ? ((i * 7) % 20) / 10 : 0), r = routes[i % routes.length];
-    out.push({ id: 'D' + i, date: ymd(d), ac_type: i % 6 === 4 ? 'PC-7 MK II' : i % 7 === 3 ? 'KING AIR 350I' : i % 3 ? 'C130H-30' : 'C130H', tail: i % 6 === 4 ? 'M50-0' + (1 + i % 5) : i % 7 === 3 ? 'M101-0' + (1 + i % 3) : 'M30-' + pad(9 + (i % 6)), captain: caps[i % 4], copilot: 'SELF', callsign: r[0], route: r[1], role: '2', d1: 0, d2: r1(t - Math.min(n, t)), dd: 0, n1: 0, n2: Math.min(n, t), nd: 0, cap: 0, sim: i % 2 ? 0.3 : 0, act: i % 4 === 1 ? 0.5 : 0, approaches: i % 2 ? [{ t: i % 3 ? 'ILS' : 'VOR', n: 1 }] : [], ldg_day: 1, ldg_night: n ? 1 : 0, remarks: '', created_at: d.toISOString() });
+    out.push({ id: 'D' + i, date: ymd(d), ac_type: i >= 20 ? 'PC-7 MK II' : i >= 14 ? 'KING AIR 350I' : i % 3 ? 'C130H-30' : 'C130H', tail: i >= 20 ? 'M50-0' + (1 + i % 5) : i >= 14 ? 'M101-0' + (1 + i % 3) : 'M30-' + pad(9 + (i % 6)), captain: caps[i % 4], copilot: 'SELF', callsign: r[0], route: r[1], role: '2', d1: 0, d2: r1(t - Math.min(n, t)), dd: 0, n1: 0, n2: Math.min(n, t), nd: 0, cap: 0, sim: i % 2 ? 0.3 : 0, act: i % 4 === 1 ? 0.5 : 0, approaches: i % 2 ? [{ t: i % 3 ? 'ILS' : 'VOR', n: 1 }] : [], ldg_day: 1, ldg_night: n ? 1 : 0, remarks: '', created_at: d.toISOString() });
   }
   return out;
 }
@@ -314,14 +331,24 @@ function viewHome(m) {
       <div class="card"><h2>Recent</h2>${recentList(all.slice(-6).reverse())}
         ${all.length ? '<a class="btn ghost" href="#log" style="margin-top:12px">Open logbook</a>' : ''}</div>
     </div>
-    <div class="card"><h2>Your fleet</h2><p class="hint" style="margin-top:-6px">Tap an aircraft to log a flight on it.</p>${fleetCards(all, { add: true })}</div>
+    ${curAircraft(all)}
     ${!all.length && !DEMO ? `<div class="card"><h2>Start here</h2><p>1. Go to <a href="#settings">Settings</a> and enter the <b>Totals brought forward</b> from your logbook.<br>2. Tap <a href="#add">Add flight</a> to log your first flight.<br>3. Have old pages? <a href="#scan">Scan them</a> from photos or a PDF, or import a CSV in <a href="#settings">Settings</a>.</p></div>` : ''}
   </div>`;
   bindRecent(m); bindFleet(m);
 }
+// Home: the aircraft you fly now (type of your latest flight) and the ones you flew before.
+function curAircraft(all) {
+  const hist = typeHistory(all); if (!hist.length) return '';
+  const c = hist[0], since = c.first.split('-');
+  return `<div class="card"><div class="curac">
+      <button type="button" class="curpic" data-type="${esc(c.type)}" aria-label="Log a flight on the ${esc(c.type)}">${silSvg(c.sil, c.type)}</button>
+      <div><span class="hint">Current aircraft</span><h2 style="margin:2px 0 4px">${esc(c.type)}</h2>
+        <p style="margin:0 0 10px"><b class="num">${h1(c.h)}</b> hrs on type · since ${MON[+since[1] - 1]} ${since[0]}</p>
+        <button type="button" class="btn" data-type="${esc(c.type)}">Log a flight on it</button></div></div>
+    ${hist.length > 1 ? `<h3 style="margin:18px 0 4px">Aircraft flown</h3>${historyList(hist)}` : ''}</div>`;
+}
 function bindFleet(m) {
-  m.querySelectorAll('.fleet .ac[data-type]').forEach(b => b.onclick = () => { ui.pickType = b.dataset.type; editId = null; go('add'); });
-  m.querySelectorAll('[data-goto]').forEach(a => a.onclick = () => { ui.scrollTo = a.dataset.goto; });
+  m.querySelectorAll('.curac [data-type]').forEach(b => b.onclick = () => { ui.pickType = b.dataset.type; editId = null; go('add'); });
 }
 function recentList(list) {
   if (!list.length) return '<div class="empty">No flights yet.</div>';
@@ -346,12 +373,13 @@ function viewAdd(m) {
   <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
   <div class="grid2">
   <form class="card" id="ff" autocomplete="off">
-    <label>Aircraft</label>
-    <div class="fleet pick" id="acPick" role="radiogroup" aria-label="Aircraft type">${picks.map(a => `<button type="button" class="ac" role="radio" data-type="${esc(a.type)}">${silSvg(a.sil, a.type)}<b>${esc(a.type)}</b><small>${a.reg ? esc(a.reg) + '··' : '&nbsp;'}</small></button>`).join('')}<a class="ac add" href="#settings" data-goto="fleet"><span class="plus">+</span><b>Add aircraft</b></a></div>
-    <input type="hidden" id="ac_type" value="${esc(v.ac_type)}">
-    <div class="row">
-      <div><label for="date">Date</label><input type="date" id="date" required value="${esc(v.date)}"></div>
-      <div><label for="tail">Aircraft no.</label><input id="tail" list="dl2" placeholder="${esc(fleetOf(v.ac_type)?.reg || '')}14" required value="${esc(v.tail)}" autocapitalize="characters"></div>
+    <div class="row"><div><label for="date">Date</label><input type="date" id="date" required value="${esc(v.date)}"></div></div>
+    <div class="acsel">
+      <div class="acpic" id="acPic" aria-hidden="true"></div>
+      <div class="acf">
+        <div><label for="ac_type">Aircraft type</label><select id="ac_type">${picks.map(a => `<option value="${esc(a.type)}" ${a.type === v.ac_type ? 'selected' : ''}>${esc(a.type)}</option>`).join('')}<option value="__add">+ Add another aircraft…</option></select></div>
+        <div><label for="tail">Aircraft no.</label><input id="tail" list="dl2" placeholder="${esc(fleetOf(v.ac_type)?.reg || 'M30-')}01" required value="${esc(v.tail)}" autocapitalize="characters"></div>
+      </div>
     </div>
     <div class="chips" id="tails" style="margin:-4px 0 12px"></div>
     <div class="row">
@@ -404,17 +432,22 @@ function viewAdd(m) {
   const form = $('#ff');
   // aircraft picker: choosing a type fills the registration prefix; typing a registration picks the type
   const tailsOf = t => [...new Set(sorted().reverse().filter(x => x.ac_type === t).map(x => x.tail).filter(Boolean))].slice(0, 8);
+  let shown = '';
   const pickType = (t, fromTail) => {
     $('#ac_type').value = t;
-    $('#acPick').querySelectorAll('.ac[data-type]').forEach(b => { const on = b.dataset.type === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    const a = fleetOf(t), tl = $('#tail');
+    const a = fleetOf(t), tl = $('#tail'), pic = $('#acPic');
+    if (shown !== t) { pic.innerHTML = silSvg(a?.sil || 'c130', t); if (shown) { pic.classList.remove('go'); void pic.offsetWidth; pic.classList.add('go'); } shown = t; }
     if (!fromTail && a?.reg && !tl.value.toUpperCase().startsWith(a.reg.toUpperCase())) tl.value = a.reg;
-    tl.placeholder = (a?.reg || '') + '14';
+    tl.placeholder = (a?.reg || '') + '01';
     $('#tails').innerHTML = tailsOf(t).map(x => `<button type="button" class="chip" data-tail="${esc(x)}">${esc(x)}</button>`).join('');
     preview();
   };
-  $('#acPick').onclick = e => { const b = e.target.closest('.ac[data-type]'); if (b) { pickType(b.dataset.type); const tl = $('#tail'); tl.focus(); tl.setSelectionRange(tl.value.length, tl.value.length); } };
-  $('#acPick .add').onclick = () => { ui.scrollTo = 'fleet'; };
+  $('#ac_type').onchange = e => {
+    if (e.target.value === '__add') { e.target.value = shown; ui.scrollTo = 'fleet'; go('settings'); return; }
+    pickType(e.target.value); const tl = $('#tail'); tl.focus(); tl.setSelectionRange(tl.value.length, tl.value.length);
+  };
+  $('#acPic').onclick = () => { const p = $('#acPic'); p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); };
+  $('#tail').addEventListener('blur', () => { const tl = $('#tail'); tl.value = padTail(tl.value); preview(); });
   $('#tails').onclick = e => { const b = e.target.closest('[data-tail]'); if (b) { $('#tail').value = b.dataset.tail; preview(); } };
   $('#tail').addEventListener('input', () => { const t = guessType($('#tail').value, $('#ac_type').value); if (t && t !== $('#ac_type').value) pickType(t, true); });
   pickType(v.ac_type, true);
@@ -436,6 +469,9 @@ function viewAdd(m) {
     const c = computeCols();
     if (!COLS.some(k => c[k] > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
     const up = id => $('#' + id).value.trim().toUpperCase();
+    $('#tail').value = padTail($('#tail').value);
+    const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
+    if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
     const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim() };
     const btn = $('#save'); btn.disabled = true;
     try {
@@ -555,7 +591,7 @@ function viewStats(m) {
     <div class="card"><h2>${spanM <= 24 ? 'Hours by month' : 'Hours by year'}</h2>${spanM <= 24 ? colsChart(monthSeries(list, lastK, Math.max(6, Math.min(24, spanM))), today().slice(0, 7)) : colsChartYears(years)}</div>
     <div class="card"><h2>Role</h2><div class="split">${roleT.map(([l, v, c]) => `<i style="width:${s.t ? v / s.t * 100 : 0}%;background:${c}" title="${l}"></i>`).join('')}</div>
       <div class="row" style="margin:10px 0 0">${roleT.map(([l, v, c]) => `<div><span class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c}"></span> ${l}</span><br><b class="num">${h1(v)}</b> <span class="hint">hrs</span></div>`).join('')}<div><span class="hint">Landings day / night</span><br><b class="num">${s.ldd} / ${s.ldn}</b></div></div></div>
-    <div class="card"><h2>Hours by aircraft type</h2>${fleetCards(list)}</div>
+    <div class="card"><h2>Hours by aircraft type</h2>${historyList(typeHistory(list))}</div>
     <div class="grid3">
       <div class="card"><h3>Hours by aircraft no.</h3>${hbars(by(f => f.tail), 'h')}</div>
       <div class="card"><h3>Hours with captain</h3>${hbars(by(f => f.captain), 'h')}</div>
@@ -738,7 +774,7 @@ function scanChecks() {
 }
 function addScanResult(res, have) {
   let n = 0;
-  (res.rows || []).forEach(r => { const o = { ...r, approaches: (r.approaches || []).map(a => ({ t: String(a.type ?? a.t ?? '').toUpperCase(), n: a.count ?? a.n ?? 1 })) }; if (!o.ac_type) o.ac_type = guessType(o.tail); o.keep = !have.has(dupKeyOf(o)) && rowTotal(o) > 0; scan.rows.push(o); n++; });
+  (res.rows || []).forEach(r => { const o = { ...r, approaches: (r.approaches || []).map(a => ({ t: String(a.type ?? a.t ?? '').toUpperCase(), n: a.count ?? a.n ?? 1 })) }; o.tail = padTail(o.tail); if (!o.ac_type) o.ac_type = guessType(o.tail); o.keep = !have.has(dupKeyOf(o)) && rowTotal(o) > 0; scan.rows.push(o); n++; });
   (res.month_summaries || []).forEach(s => scan.sums.push(s));
   if (res.brought_forward?.present && !scan.bf) scan.bf = res.brought_forward;
   return n;
@@ -818,7 +854,7 @@ function viewSettings(m) {
       </div>
     </div>
     <div class="card" id="fleet"><h2>My aircraft</h2>
-      <p class="hint">The aircraft you fly. Each one shows on Add flight with its silhouette. The registration prefix (e.g. M30-) is filled in for you, and an aircraft no. you type picks its type.</p>
+      <p class="hint">The aircraft types you can choose on Add flight. The registration prefix (e.g. M30-) is filled in for you, and an aircraft no. you type picks its type. Numbers are kept two-digit: M101-1 becomes M101-01.</p>
       <div id="flEd"></div>
       <div class="btns" style="margin-top:12px"><button class="btn ghost" type="button" id="flAdd">+ Add aircraft</button><button class="btn" type="button" id="flSave">Save aircraft</button><button class="btn ghost" type="button" id="flReset">Use default list</button></div>
     </div>
@@ -828,13 +864,13 @@ function viewSettings(m) {
       <div class="flsil">${silSvg(a.sil, a.type)}</div>
       <div><label for="flt${i}">Type</label><input id="flt${i}" data-k="type" value="${esc(a.type)}" placeholder="PC-7 MK II" autocapitalize="characters"></div>
       <div><label for="flr${i}">Reg. prefix</label><input id="flr${i}" data-k="reg" value="${esc(a.reg)}" placeholder="M50-" autocapitalize="characters"></div>
-      <div class="flpick" role="radiogroup" aria-label="Silhouette">${SIL_KINDS.map(([k, l]) => `<button type="button" class="${a.sil === k ? 'on' : ''}" data-sil="${k}" title="${l}" aria-label="${l}" aria-checked="${a.sil === k}" role="radio">${silSvg(k, l)}</button>`).join('')}</div>
+      <div><label for="fls${i}">Silhouette</label><select id="fls${i}" data-k="sil">${SIL_KINDS.map(([k, l]) => `<option value="${k}" ${a.sil === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <button type="button" class="chip" data-del="${i}" aria-label="Remove ${esc(a.type)}">✕</button></div>`).join('') || '<div class="empty">No aircraft. Add one.</div>'; };
   drawFleet();
-  $('#flEd').oninput = e => { const r = e.target.closest('[data-i]'); if (r && e.target.dataset.k) fl[+r.dataset.i][e.target.dataset.k] = e.target.value.toUpperCase(); };
+  $('#flEd').oninput = e => { const r = e.target.closest('[data-i]'), k = e.target.dataset.k; if (!r || !k) return; const a = fl[+r.dataset.i];
+    if (k === 'sil') { a.sil = e.target.value; $('.flsil', r).innerHTML = silSvg(a.sil, a.type); } else a[k] = e.target.value.toUpperCase(); };
   $('#flEd').onclick = e => {
     const r = e.target.closest('[data-i]'); if (!r) return; const i = +r.dataset.i;
-    const sb2 = e.target.closest('[data-sil]'); if (sb2) { fl[i].sil = sb2.dataset.sil; drawFleet(); }
     if (e.target.closest('[data-del]')) { fl.splice(i, 1); drawFleet(); }
   };
   $('#flAdd').onclick = () => { fl.push({ type: '', reg: '', sil: 'pc7' }); drawFleet(); $(`#flt${fl.length - 1}`).focus(); };
@@ -894,7 +930,7 @@ function csvRecords(text) {
     let d = g(r, I.date); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
     const ts = g(r, I.at).split(/[\/,]/).map(x => x.trim()).filter(Boolean), ns = g(r, I.an).split(/[\/,]/).map(x => parseInt(x) || 1);
-    const o = { date: d, ac_type: g(r, I.type).toUpperCase() || guessType(g(r, I.tail)), tail: g(r, I.tail).toUpperCase(), captain: g(r, I.capt).toUpperCase(), copilot: g(r, I.copi).toUpperCase() || 'SELF', callsign: g(r, I.call).toUpperCase(), route: g(r, I.route).toUpperCase(), role: 'm', cap: r1(g(r, I.cap)), sim: r1(g(r, I.sim)), act: r1(g(r, I.act)), approaches: ts.map((t, i) => ({ t, n: ns[i] || 1 })), ldg_day: parseInt(g(r, I.ld)) || 0, ldg_night: parseInt(g(r, I.ln)) || 0, remarks: g(r, I.rmk) };
+    const o = { date: d, ac_type: g(r, I.type).toUpperCase() || guessType(g(r, I.tail)), tail: padTail(g(r, I.tail)), captain: g(r, I.capt).toUpperCase(), copilot: g(r, I.copi).toUpperCase() || 'SELF', callsign: g(r, I.call).toUpperCase(), route: g(r, I.route).toUpperCase(), role: 'm', cap: r1(g(r, I.cap)), sim: r1(g(r, I.sim)), act: r1(g(r, I.act)), approaches: ts.map((t, i) => ({ t, n: ns[i] || 1 })), ldg_day: parseInt(g(r, I.ld)) || 0, ldg_night: parseInt(g(r, I.ln)) || 0, remarks: g(r, I.rmk) };
     COLS.forEach((k, i) => o[k] = r1(g(r, I.c[i])));
     const nz = COLS.filter(k => o[k] > 0); if (nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.every(k => k === 'dd' || k === 'nd')) o.role = '3';
     return o;
