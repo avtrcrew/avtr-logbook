@@ -15,7 +15,13 @@ const today = () => ymd(new Date());
 const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const monLabel = k => MON[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4);
 const APPS = ['ILS','VOR','V/ILS','RNAV','NDB','TACAN','PAR','SRA'];
-const BASE = ['SZB','KUA','BKI','LBU','TWU','KCH','BWH','GK','VTE','SDK','MYY','PEN','JHB'];
+// Malaysian airports and RMAF bases (IATA codes; GK = Gong Kedak as written in RMAF logbooks), by region.
+const MY_AIRPORTS = [
+  ['Peninsular', [['SZB', 'Subang (Sultan Abdul Aziz Shah)'], ['KUL', 'KLIA Sepang'], ['BWH', 'Butterworth (RMAF)'], ['KUA', 'Kuantan'], ['GK', 'Gong Kedak (RMAF)'], ['PEN', 'Penang'], ['LGK', 'Langkawi'], ['AOR', 'Alor Setar'], ['KBR', 'Kota Bharu'], ['TGG', 'Kuala Terengganu'], ['IPH', 'Ipoh'], ['JHB', 'Johor Bahru (Senai)'], ['MKZ', 'Melaka'], ['TOD', 'Tioman'], ['RDN', 'Redang'], ['PKG', 'Pangkor']]],
+  ['Sabah & Labuan', [['LBU', 'Labuan'], ['BKI', 'Kota Kinabalu'], ['SDK', 'Sandakan'], ['TWU', 'Tawau'], ['LDU', 'Lahad Datu'], ['KUD', 'Kudat']]],
+  ['Sarawak', [['KCH', 'Kuching'], ['SBW', 'Sibu'], ['BTU', 'Bintulu'], ['MYY', 'Miri'], ['MKM', 'Mukah'], ['LMN', 'Limbang'], ['LWY', 'Lawas'], ['MUR', 'Marudi'], ['MZV', 'Mulu'], ['BBN', 'Bario'], ['BKM', "Ba'kelalan"], ['LGL', 'Long Lellang'], ['ODN', 'Long Seridan'], ['LKH', 'Long Akah'], ['KPI', 'Kapit'], ['BLG', 'Belaga'], ['TGC', 'Tanjung Manis']]],
+];
+const BASE = MY_AIRPORTS.flatMap(([, l]) => l.map(([c]) => c));
 const COLS = ['d1','d2','dd','n1','n2','nd'];
 const COLN = ['1st Pilot','2nd Pilot','Dual','1st Pilot','2nd Pilot','Dual'];
 const BFK = [['d1','(1) Day 1st Pilot'],['d2','(2) Day 2nd Pilot'],['dd','(3) Day Dual'],['n1','(4) Night 1st Pilot'],['n2','(5) Night 2nd Pilot'],['nd','(6) Night Dual'],['cap','(8) Captain'],['sim','(9) Sim'],['act','(10) Act']];
@@ -390,12 +396,13 @@ function viewAdd(m) {
       <div><label for="callsign">Callsign / misi</label><input id="callsign" list="dl5" placeholder="RMF 182A" value="${esc(v.callsign)}"></div>
       <div style="grid-column:span 2"><label for="route">Route</label><input id="route" placeholder="SZB-BKI-LBU-SZB" value="${esc(v.route)}"></div>
     </div>
-    <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(s => `<button type="button" class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ back</button></div>
+    <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(s => `<button type="button" class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ BACK</button></div>
+    <details class="apts" style="margin:-6px 0 14px"><summary>All Malaysian airports</summary>${MY_AIRPORTS.map(([g, l]) => `<h4>${g}</h4><div class="apl">${l.map(([c, n]) => `<button type="button" data-s="${c}"><b>${c}</b><span>${esc(n.toUpperCase())}</span></button>`).join('')}</div>`).join('')}</details>
     <div class="zone">
       <h3>Flight time</h3>
       <div class="row" style="margin-bottom:8px">
-        <div><label for="tot">Total (hrs)</label><input id="tot" type="number" step="0.1" min="0" inputmode="decimal" placeholder="9.1" value="${f ? h1(tot(f)) : ''}"></div>
-        <div><label for="night">Of which night</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" placeholder="0.0" value="${f ? f1(night(f)) : ''}"></div>
+        <div><label for="tot">Total (hrs)</label><input id="tot" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? h1(tot(f)) : ''}"></div>
+        <div><label for="night">Of which night</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(night(f)) : ''}"></div>
         <div><label for="cap">Captain column (8)</label><input id="cap" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(f.cap) : ''}"></div>
       </div>
       <label>Your role</label>
@@ -436,7 +443,7 @@ function viewAdd(m) {
   const pickType = (t, fromTail) => {
     $('#ac_type').value = t;
     const a = fleetOf(t), tl = $('#tail'), pic = $('#acPic');
-    if (shown !== t) { pic.innerHTML = silSvg(a?.sil || 'c130', t); if (shown) { pic.classList.remove('go'); void pic.offsetWidth; pic.classList.add('go'); } shown = t; }
+    if (shown !== t) { pic.innerHTML = silSvg(a?.sil || 'c130', t); shown = t; }
     if (!fromTail && a?.reg && !tl.value.toUpperCase().startsWith(a.reg.toUpperCase())) tl.value = a.reg;
     tl.placeholder = (a?.reg || '') + '01';
     $('#tails').innerHTML = tailsOf(t).map(x => `<button type="button" class="chip" data-tail="${esc(x)}">${esc(x)}</button>`).join('');
@@ -446,7 +453,6 @@ function viewAdd(m) {
     if (e.target.value === '__add') { e.target.value = shown; ui.scrollTo = 'fleet'; go('settings'); return; }
     pickType(e.target.value); const tl = $('#tail'); tl.focus(); tl.setSelectionRange(tl.value.length, tl.value.length);
   };
-  $('#acPic').onclick = () => { const p = $('#acPic'); p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); };
   $('#tail').addEventListener('blur', () => { const tl = $('#tail'); tl.value = padTail(tl.value); preview(); });
   $('#tails').onclick = e => { const b = e.target.closest('[data-tail]'); if (b) { $('#tail').value = b.dataset.tail; preview(); } };
   $('#tail').addEventListener('input', () => { const t = guessType($('#tail').value, $('#ac_type').value); if (t && t !== $('#ac_type').value) pickType(t, true); });
@@ -455,6 +461,7 @@ function viewAdd(m) {
   $('#role').onclick = e => { const b = e.target.closest('button'); if (b) setRole(b.dataset.r); };
   $('#appBtns').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = apps.find(x => x.t === b.dataset.a); a ? a.n++ : apps.push({ t: b.dataset.a, n: 1 }); drawApps(); };
   $('#appList').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = apps[+b.dataset.i]; if (--a.n <= 0) apps.splice(+b.dataset.i, 1); drawApps(); };
+  $('.apts').onclick = e => { const b = e.target.closest('[data-s]'); if (b) $('#stations').onclick(e); };
   $('#stations').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const r = $('#route'), p = r.value.trim().split('-').filter(Boolean); b.dataset.s === '⌫' ? p.pop() : p.push(b.dataset.s); r.value = p.join('-'); preview(); };
   if (f) {
     let armed = 0;
@@ -472,7 +479,7 @@ function viewAdd(m) {
     $('#tail').value = padTail($('#tail').value);
     const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
     if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
-    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim() };
+    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim().toUpperCase() };
     const btn = $('#save'); btn.disabled = true;
     try {
       const saved = await store.save(rec);
@@ -488,7 +495,7 @@ function suggestions() {
   const u = k => { const c = {}; flights.forEach(f => { const v = (f[k] || '').trim(); if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, 50); };
   const cnt = {}; flights.forEach(f => (f.route || '').split(/[-\s]+/).filter(Boolean).forEach(s => cnt[s] = (cnt[s] || 0) + 1));
   return {
-    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]), ...BASE])].slice(0, 18),
+    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 10), ...BASE])].slice(0, 16),
     dl: [[...new Set([...u('ac_type'), ...fleet().map(a => a.type)])], u('tail'), u('captain'), [...new Set([...u('copilot'), 'SELF'])], u('callsign')]
   };
 }
@@ -973,6 +980,12 @@ async function startApp() {
   try { await loadAll(); } catch (e) { toast(navigator.onLine ? 'Could not load data: ' + errMsg(e) : 'Offline: showing saved data'); }
   shell(); render();
 }
+// Everything typed is kept in capitals, as in the paper logbook (email and password excepted).
+document.addEventListener('input', e => {
+  const el = e.target; if (!el.matches || !el.matches('input:not([type]),input[type=text],input[type=search],textarea')) return;
+  const u = el.value.toUpperCase(); if (u === el.value) return;
+  const a = el.selectionStart, b = el.selectionEnd; el.value = u; try { el.setSelectionRange(a, b); } catch (x) {}
+}, true);
 async function boot() {
   if (DEMO) { startApp(); return; }
   if (!window.supabase || !CFG.supabaseUrl) { $('#app').innerHTML = '<div class="splash"><b>AVTR Logbook</b><span>Cannot connect. Check your internet and try again.</span></div>'; return; }

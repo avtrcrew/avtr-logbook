@@ -125,26 +125,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 /* aircraft: silhouettes, picker, history */
 .sil{fill:light-dark(#2f3034,#d3d5da)}
 .sil .gl{fill:light-dark(#8ea6bf,#5c7088)}.sil .dk{fill:light-dark(#18191b,#9a9ca3)}.sil .disc{fill:currentColor;opacity:.07}
-.sil .pr,.sil .rot{transform-box:fill-box;transform-origin:center}
 .acsel{display:grid;grid-template-columns:112px minmax(0,1fr);gap:14px;align-items:center;margin-bottom:14px}
 .acf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.acpic{width:112px;height:112px;border-radius:16px;background:radial-gradient(circle at 50% 45%,light-dark(#fff,#26272b) 0,var(--zone) 70%);border:1px solid var(--line);display:grid;place-items:center;cursor:pointer;overflow:hidden}
+.acpic{width:112px;height:112px;border-radius:16px;background:var(--zone);border:1px solid var(--line);display:grid;place-items:center;overflow:hidden}
 .acpic .sil{width:100%;height:100%}
 .curac{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center}
-.curpic{width:150px;height:150px;border-radius:20px;border:0;padding:6px;background:radial-gradient(circle at 50% 45%,#3a3b40 0,var(--bar) 72%);cursor:pointer;box-shadow:inset 0 -3px 0 var(--blue)}
+.curpic{width:150px;height:150px;border-radius:20px;border:0;padding:6px;background:var(--bar);cursor:pointer}
 .curpic .sil{width:100%;height:100%;fill:#e6e7eb}.curpic .sil .gl{fill:#7d93ab}.curpic .sil .dk{fill:#9a9ca3}
 .achist li{display:flex;align-items:center;gap:12px}.achist .grow{flex:1}
 .achist .mini{width:46px;height:46px;flex:none;border-radius:10px;background:var(--zone);display:grid;place-items:center}.achist .mini .sil{width:42px;height:42px}
 .achist .num small{font-size:12px;color:var(--mut);font-weight:500}
-@media(prefers-reduced-motion:no-preference){
-  .acpic:hover .sil .pr,.acpic.go .sil .pr,.curpic:hover .sil .pr{animation:prop .11s linear infinite}
-  .acpic:hover .sil .rot,.acpic.go .sil .rot,.curpic:hover .sil .rot{animation:rotor .5s linear infinite}
-  .acpic.go .sil{animation:lift 1.4s ease-out}
-  .curpic .sil{transition:transform .5s cubic-bezier(.3,1.4,.5,1)}.curpic:hover .sil{transform:translateY(-4px) rotate(-5deg)}
-}
-@keyframes prop{50%{transform:scaleX(.12)}}
-@keyframes rotor{to{transform:rotate(360deg)}}
-@keyframes lift{0%{transform:translateY(14px) scale(.9);opacity:.3}45%{transform:translateY(-6px) scale(1.05) rotate(-4deg);opacity:1}100%{transform:none}}
 @media(max-width:560px){.acsel{grid-template-columns:92px minmax(0,1fr);gap:10px}.acpic{width:92px;height:92px}.acf{grid-template-columns:minmax(0,1fr)}
   .curac{grid-template-columns:110px minmax(0,1fr);gap:14px}.curpic{width:110px;height:110px}}
 /* settings: my aircraft editor */
@@ -152,6 +142,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .flrow:first-child{border-top:0}
 .flsil .sil{width:64px;height:64px}
 @media(max-width:700px){.flrow{grid-template-columns:56px minmax(0,1fr) minmax(0,.8fr) auto}.flrow>div:nth-child(4){grid-column:2/-1;order:5}.flsil .sil{width:56px;height:56px}}
+/* capitals everywhere, like the paper logbook */
+input:not([type]),input[type=text],input[type=search],textarea{text-transform:uppercase}
+/* all Malaysian airports */
+.apts summary{cursor:pointer;color:var(--blue2);font-weight:600;font-size:14px;padding:8px 0;min-height:44px;display:flex;align-items:center}
+.apts h4{margin:10px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.apl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.apl button{display:flex;gap:8px;align-items:baseline;text-align:left;background:var(--zone);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px;cursor:pointer;font:inherit}
+.apl button b{font:700 14px "Space Grotesk",sans-serif;min-width:2.6em}.apl button span{font-size:11px;color:var(--mut);line-height:1.25}
 @media print{
  @page{size:A4 landscape;margin:7mm}
  body{background:#fff;color:#000}
