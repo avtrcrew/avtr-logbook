@@ -404,6 +404,8 @@ function viewAdd(m) {
   const lastOf = t => sorted().filter(x => x.ac_type === t).slice(-1)[0];
   const v = f || (pt ? { date: ui.lastDate || today(), ac_type: pt, tail: lastOf(pt)?.tail || fleetOf(pt)?.reg || '', copilot: 'SELF', role: lastOf(pt)?.role && lastOf(pt).role !== 'm' ? lastOf(pt).role : '2' }
     : { date: ui.lastDate || today(), ac_type: last?.ac_type || fleet()[0].type, tail: last?.tail || '', copilot: 'SELF', role: last?.role && last.role !== 'm' ? last.role : '2' });
+  // New flight: SELF goes where the remembered role puts you (1st Pilot -> Captain, 2nd Pilot / Dual -> Co-pilot).
+  if (!f) { if (v.role === '1') { v.captain = 'SELF'; v.copilot = ''; } else { v.captain = ''; v.copilot = 'SELF'; } }
   const picks = [...fleet(), ...(v.ac_type && !fleetOf(v.ac_type) ? [{ type: v.ac_type, reg: '', sil: 'c130' }] : [])];
   role = v.role || '2'; apps = (f?.approaches || []).map(a => ({ ...a }));
   const lists = suggestions();
