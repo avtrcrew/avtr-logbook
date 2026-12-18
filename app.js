@@ -56,18 +56,30 @@ const saveUi = () => { try { localStorage.setItem('lb.ui', JSON.stringify(ui)); 
 
 /* ================= fleet (aircraft types, silhouettes) ================= */
 const DEF_FLEET = [
-  { type: 'C130H', reg: 'M30-', sil: 'c130' },
-  { type: 'C130H-30', reg: 'M30-', sil: 'c130x' },
+  { type: 'C130H', reg: 'M30-', nums: '01-09', sil: 'c130' },
+  { type: 'C130H-30', reg: 'M30-', nums: '10-16', sil: 'c130x' },
   { type: 'PC-7 MK II', reg: 'M50-', sil: 'pc7' },
   { type: 'KING AIR 350I', reg: 'M101-', sil: 'kingair' },
 ];
-const fleet = () => (Array.isArray(settings.fleet) && settings.fleet.length ? settings.fleet : DEF_FLEET);
+// A saved list from before the "Numbers" field gets the default numbers for C130H / C130H-30.
+const fleet = () => (Array.isArray(settings.fleet) && settings.fleet.length
+  ? settings.fleet.map(a => a.nums !== undefined ? a : { ...a, nums: DEF_FLEET.find(d => d.type === a.type && d.reg === a.reg)?.nums || '' })
+  : DEF_FLEET);
+// Is the number after the prefix inside "01-09, 20"-style ranges? null when the aircraft has no ranges or the no. has no number yet.
+function numIn(a, tail) {
+  if (!a.nums) return null;
+  const n = parseInt(tail.slice(a.reg.length), 10); if (isNaN(n)) return null;
+  return a.nums.split(/[,\s]+/).filter(Boolean).some(r => { const [x, y = x] = r.split('-').map(v => parseInt(v, 10)); return n >= x && n <= y; });
+}
 const fleetOf = t => fleet().find(a => a.type === String(t || '').toUpperCase());
 // Type for an aircraft no., by the longest matching registration prefix. Keeps `cur` when it also matches.
 function guessType(tail, cur) {
   tail = String(tail || '').toUpperCase(); if (!tail) return '';
-  const c = fleetOf(cur); if (c && c.reg && tail.startsWith(c.reg.toUpperCase())) return c.type;
-  const m = fleet().filter(a => a.reg && tail.startsWith(a.reg.toUpperCase())).sort((a, b) => b.reg.length - a.reg.length);
+  const all = fleet().filter(a => a.reg && tail.startsWith(a.reg.toUpperCase())).sort((a, b) => b.reg.length - a.reg.length);
+  // a number inside a type's ranges decides it (M30-05 is a C130H, M30-12 a C130H-30)
+  const hit = all.find(a => numIn(a, tail) === true); if (hit) return hit.type;
+  const m = all.filter(a => numIn(a, tail) !== false);
+  const c = fleetOf(cur); if (c && all.includes(c)) return c.type; // a no. outside every range: keep what was chosen
   if (!m.length) return '';
   // several types share a prefix (C130H / C130H-30): take the one flown most with that prefix
   const n = t => flights.filter(f => f.ac_type === t && (f.tail || '').toUpperCase().startsWith(m[0].reg.toUpperCase())).length;
@@ -494,7 +506,7 @@ function viewAdd(m) {
     const a = fleetOf(t), tl = $('#tail'), pic = $('#acPic');
     if (shown !== t) { pic.innerHTML = silSvg(a?.sil || 'c130', t); shown = t; }
     if (!fromTail && a?.reg && !tl.value.toUpperCase().startsWith(a.reg.toUpperCase())) tl.value = a.reg;
-    tl.placeholder = (a?.reg || '') + '01';
+    tl.placeholder = (a?.reg || '') + ((a?.nums || '').match(/\d+/)?.[0] || '01');
     $('#tails').innerHTML = tailsOf(t).map(x => `<button type="button" class="chip" data-tail="${esc(x)}">${esc(x)}</button>`).join('');
     preview();
   };
@@ -1004,7 +1016,7 @@ function viewSettings(m) {
       </div>
     </div>
     <div class="card" id="fleet"><h2>My aircraft</h2>
-      <p class="hint">The aircraft types you can choose on Add flight. The registration prefix (e.g. M30-) is filled in for you, and an aircraft no. you type picks its type. Numbers are kept two-digit: M101-1 becomes M101-01.</p>
+      <p class="hint">The aircraft types you can choose on Add flight. The registration prefix (e.g. M30-) is filled in for you, and an aircraft no. you type picks its type. Numbers splits types that share a prefix: C130H 01-09, C130H-30 10-16 (use commas for more, e.g. 01-05, 08). Leave it blank for all numbers. Numbers are kept two-digit: M101-1 becomes M101-01.</p>
       <div id="flEd"></div>
       <div class="btns" style="margin-top:12px"><button class="btn ghost" type="button" id="flAdd">+ Add aircraft</button><button class="btn" type="button" id="flSave">Save aircraft</button><button class="btn ghost" type="button" id="flReset">Use default list</button></div>
     </div>
@@ -1014,6 +1026,7 @@ function viewSettings(m) {
       <div class="flsil">${silSvg(a.sil, a.type)}</div>
       <div><label for="flt${i}">Type</label><input id="flt${i}" data-k="type" value="${esc(a.type)}" placeholder="PC-7 MK II" autocapitalize="characters"></div>
       <div><label for="flr${i}">Reg. prefix</label><input id="flr${i}" data-k="reg" value="${esc(a.reg)}" placeholder="M50-" autocapitalize="characters"></div>
+      <div><label for="fln${i}">Numbers</label><input id="fln${i}" data-k="nums" value="${esc(a.nums || '')}" placeholder="ALL" inputmode="numeric"></div>
       <div><label for="fls${i}">Silhouette</label><select id="fls${i}" data-k="sil">${SIL_KINDS.map(([k, l]) => `<option value="${k}" ${a.sil === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <button type="button" class="chip" data-del="${i}" aria-label="Remove ${esc(a.type)}">✕</button></div>`).join('') || '<div class="empty">No aircraft. Add one.</div>'; };
   drawFleet();
@@ -1026,11 +1039,16 @@ function viewSettings(m) {
   $('#flAdd').onclick = () => { fl.push({ type: '', reg: '', sil: 'pc7' }); drawFleet(); $(`#flt${fl.length - 1}`).focus(); };
   $('#flReset').onclick = () => { fl = DEF_FLEET.map(a => ({ ...a })); drawFleet(); toast('Default list loaded. Tap Save aircraft to keep it.'); };
   $('#flSave').onclick = async () => {
-    const clean = fl.map(a => ({ type: a.type.trim().toUpperCase(), reg: a.reg.trim().toUpperCase(), sil: a.sil })).filter(a => a.type);
+    const clean = fl.map(a => ({ type: a.type.trim().toUpperCase(), reg: a.reg.trim().toUpperCase(), nums: (a.nums || '').replace(/[^\d,\-\s]/g, '').trim(), sil: a.sil })).filter(a => a.type);
     if (!clean.length) return toast('Add at least one aircraft');
     if (new Set(clean.map(a => a.type)).size !== clean.length) return toast('Two aircraft have the same type name');
     const ns = { ...settings, fleet: clean };
-    try { await store.saveSettings(ns); settings = ns; fl = clean.map(a => ({ ...a })); writeCache(); drawFleet(); toast('Aircraft saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
+    try { await store.saveSettings(ns); settings = ns; fl = clean.map(a => ({ ...a })); writeCache(); drawFleet(); toast('Aircraft saved'); } catch (err) { return toast('Failed: ' + errMsg(err)); }
+    // flights already logged under the wrong type for their aircraft no.
+    const wrong = flights.filter(f => f.tail && numIn(fleetOf(guessType(f.tail, f.ac_type)) || {}, f.tail.toUpperCase()) && guessType(f.tail, f.ac_type) !== f.ac_type);
+    if (wrong.length && confirm(`${wrong.length} logged flight${wrong.length > 1 ? 's have' : ' has'} an aircraft no. that belongs to another type (e.g. ${wrong[0].tail} logged as ${wrong[0].ac_type}). Correct ${wrong.length > 1 ? 'them' : 'it'} now?`)) {
+      try { for (const f of wrong) { const n = await store.save({ ...f, ac_type: guessType(f.tail, f.ac_type) }); flights[flights.indexOf(f)] = n; } writeCache(); toast(wrong.length + ' corrected'); } catch (err) { toast('Failed: ' + errMsg(err)); }
+    }
   };
   if (ui.scrollTo === 'fleet') { ui.scrollTo = ''; setTimeout(() => $('#fleet').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
   $('#sf1').onsubmit = async e => {
