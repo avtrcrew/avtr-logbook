@@ -328,7 +328,19 @@ function render() {
   const m = $('#main');
   ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, scan: viewScan, settings: viewSettings })[r](m);
 }
-addEventListener('hashchange', () => { if (/[=&]/.test(location.hash)) return; if (curRoute() !== 'add') editId = null; render(); scrollTo(0, 0); });
+let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
+addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
+addEventListener('hashchange', () => {
+  if (/[=&]/.test(location.hash)) return;
+  const r = curRoute(), back = r === 'log' && prevRoute === 'add' && fromLog;
+  if (r !== 'add') fromLog = false;
+  if (prevRoute === 'log') logY = scrollY;
+  prevRoute = r; onScroll = null;
+  if (r !== 'add') editId = null;
+  render();
+  scrollTo(0, back ? logY : 0);
+  if (back && onScroll) onScroll();
+});
 const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
 
 /* ================= home ================= */
@@ -393,7 +405,7 @@ function recentList(list) {
   return '<ul class="list">' + list.map(f => { const d = f.date.split('-'); return `<li class="click" data-id="${esc(f.id)}"><span><b>${esc(d[2] + ' ' + MON[+d[1] - 1] + ' ' + d[0])}</b> · ${esc(f.tail)}<br><small>${esc(f.callsign)} ${esc(f.route)}</small></span><b class="num">${h1(tot(f))}</b></li>`; }).join('') + '</ul>';
 }
 function bindRecent(m) { $$('[data-id]', m).forEach(el => el.onclick = () => openEdit(el.dataset.id)); }
-function openEdit(id) { editId = id; go('add'); }
+function openEdit(id) { editId = id; fromLog = curRoute() === 'log'; go('add'); }
 
 /* ================= add / edit ================= */
 function viewAdd(m) {
@@ -583,7 +595,7 @@ function viewLog(m) {
     <select id="yr" style="width:auto" aria-label="Year">${yrs.map(y => `<option ${y === ui.year ? 'selected' : ''}>${y}</option>`).join('')}<option value="*" ${ui.year === '*' ? 'selected' : ''}>All years</option></select>
     <input id="q" type="search" placeholder="Search captain, aircraft no., route…" value="${esc(ui.q)}" style="flex:1;min-width:200px;width:auto">
     <a class="btn ghost" href="#print">Print PDF</a>
-  </div><div id="book"></div>`;
+  </div><nav class="mtabs noprint" id="mtabs" aria-label="Jump to month"></nav><div id="book"></div>`;
   const draw = () => {
     if (!all.length) { $('#book').innerHTML = '<div class="empty">No flights yet. <a href="#add">Add your first</a>.</div>'; return; }
     const q = ui.q.trim().toUpperCase(), run = bfTotals(), months = {};
@@ -594,11 +606,27 @@ function viewLog(m) {
       if (ui.year !== '*' && k.slice(0, 4) !== ui.year) return;
       const shown = q ? list.filter(f => [f.captain, f.tail, f.route, f.callsign, f.copilot, f.remarks].join(' ').toUpperCase().includes(q)) : list;
       if (q && !shown.length) return;
-      html = `<div class="month"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sorties · ${h1(s.t)} hrs · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${HEAD}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Summary for ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
+      html = `<div class="month" id="m-${k}" data-k="${k}"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sorties · ${h1(s.t)} hrs · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${HEAD}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Summary for ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
     });
     $('#book').innerHTML = html || '<div class="empty">No matches.</div>';
     bindRecent($('#book'));
+    const ks = $$('#book .month').map(el => el.dataset.k);
+    $('#mtabs').innerHTML = ks.map(k => `<button type="button" class="chip" data-k="${k}">${MON[+k.slice(5) - 1]}${ui.year === '*' ? ' ' + k.slice(2, 4) : ''}</button>`).join('');
+    $('#mtabs').hidden = ks.length < 2;
+    $$('#mtabs [data-k]').forEach(b => b.onclick = () => {
+      const el = $('#m-' + b.dataset.k), off = $('#mtabs').offsetHeight + 8;
+      scrollTo({ top: el.getBoundingClientRect().top + scrollY - off, behavior: 'smooth' });
+    });
+    markTab();
   };
+  const markTab = () => {
+    const bar = $('#mtabs'); if (!bar || bar.hidden) return;
+    const lim = bar.getBoundingClientRect().bottom + 40; let cur = null;
+    $$('#book .month').forEach(el => { if (el.getBoundingClientRect().top <= lim) cur = el.dataset.k; });
+    cur = cur || $('#book .month')?.dataset.k;
+    $$('#mtabs [data-k]').forEach(b => { const on = b.dataset.k === cur; if (on !== b.classList.contains('on')) { b.classList.toggle('on', on); if (on) bar.scrollTo({ left: b.offsetLeft - bar.clientWidth / 2 + b.offsetWidth / 2, behavior: 'smooth' }); } });
+  };
+  onScroll = markTab;
   draw();
   $('#yr').onchange = e => { ui.year = e.target.value; saveUi(); draw(); };
   $('#q').oninput = e => { ui.q = e.target.value; saveUi(); draw(); };
