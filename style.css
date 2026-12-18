@@ -156,6 +156,15 @@ dialog.cal{width:min(380px,94vw);padding:16px}
 .calgrid button.now{border-color:var(--blue2)}
 .calgrid button.sel{background:var(--blue);color:#fff}
 .linkbtn{background:none;border:0;padding:0 2px;color:var(--blue2);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;min-height:24px}
+/* periodic summary: annual in red ink, end of course in blue */
+.psum{--ink:#c4122f}.psum.eoc{--ink:#1f4fb5}
+.psum td{color:var(--ink)!important;font-weight:500}
+.psum td.l{text-align:left}.psum td.ind{padding-left:18px}
+.psum tr.tf td{border-top:1.5px solid var(--ink)}
+.psum .cert{margin-top:14px;color:var(--ink);font-size:12px;letter-spacing:.03em}
+.psum .cert p{margin:0 0 12px}
+.psum .cl{display:grid;grid-template-columns:190px 14px minmax(0,1fr);align-items:end;margin:0 0 14px}
+.psum .cl .fill{border-bottom:1px dotted var(--ink);min-height:20px;color:#111;font-weight:500}
 @media print{
  @page{size:A4 landscape;margin:7mm}
  body{background:#fff;color:#000}
@@ -172,6 +181,11 @@ dialog.cal{width:min(380px,94vw);padding:16px}
  .sheets .sheet tr.sum td{color:#b0001e;border-top:1.2pt solid #b0001e}
  .sheets .sheet tr.bf td{background:#f0f0f0}
  .sheets .sheet .sh{display:flex;justify-content:space-between;margin-bottom:3pt;font-weight:600}
+ .sheets .sheet.psum{font-size:9pt}
+ .sheets .sheet.psum table{font-size:9pt}
+ .sheets .sheet.psum td{color:var(--ink)!important}
+ .sheets .sheet.psum .cert{font-size:9pt}
+ .sheets .sheet.psum .cl{margin-bottom:16pt}
  .sheets .sheet .sig{color:#b0001e;font-weight:500;font-size:6.8pt}
 }
 

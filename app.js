@@ -304,7 +304,7 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', scan: 'Scan logbook', settings: 'Settings' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', scan: 'Scan logbook', settings: 'Settings' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
@@ -324,9 +324,9 @@ function shell() {
 function render() {
   if (!$('#main')) shell();
   const r = curRoute();
-  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan') && a.dataset.r === 'settings' && a.closest('.bnav'))));
+  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan' || r === 'summary') && a.dataset.r === 'settings' && a.closest('.bnav'))));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, scan: viewScan, settings: viewSettings })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, scan: viewScan, settings: viewSettings })[r](m);
 }
 addEventListener('hashchange', () => { if (/[=&]/.test(location.hash)) return; if (curRoute() !== 'add') editId = null; render(); scrollTo(0, 0); });
 const go = r => { if (location.hash === '#' + r) render(); else location.hash = r; };
@@ -688,7 +688,7 @@ function viewPrint(m) {
   if (!ui.pTo || !ks.includes(ui.pTo)) ui.pTo = ks[ks.length - 1] || '';
   const opt = sel => ks.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${monLabel(k)}</option>`).join('');
   m.innerHTML = `<div class="printzone">
-  <div class="head"><h1>Print PDF in logbook format</h1></div>
+  <div class="head"><h1>Print PDF in logbook format</h1><a class="btn ghost" href="#summary">Periodic summary</a></div>
   ${ks.length ? `<div class="card" style="margin-bottom:16px">
     <div class="row">
       <div><label for="pf">From month</label><select id="pf">${opt(ui.pFrom)}</select></div>
@@ -706,6 +706,77 @@ function viewPrint(m) {
   $('#pt').onchange = e => { ui.pTo = e.target.value; saveUi(); draw(); };
   $('#pr').onchange = e => { ui.rows = +e.target.value || 22; saveUi(); draw(); };
   $('#doPrint').onclick = () => window.print();
+}
+
+/* ================= periodic summary (logbook section 6) =================
+   Annual (red ink) and End of course (blue ink): hours per class and type of aircraft for a period, then TOTAL FLYING. */
+const CLASS_OF = { c130: 'TURBOPROP', c130x: 'TURBOPROP', pc7: 'TURBOPROP', kingair: 'TURBOPROP', jet: 'JET', fighter: 'JET', heli: 'HELICOPTER' };
+const ord = n => n + (n % 10 === 1 && n !== 11 ? 'ST' : n % 10 === 2 && n !== 12 ? 'ND' : n % 10 === 3 && n !== 13 ? 'RD' : 'TH');
+const dOrd = v => { const d = (v || '').split('-'); return d.length === 3 ? `${ord(+d[2])} ${MON[+d[1] - 1]} ${d[0].slice(2)}` : '……'; };
+const dShort = v => { const d = (v || '').split('-'); return d.length === 3 ? `${+d[2]} ${MON[+d[1] - 1]} ${d[0].slice(2)}` : ''; };
+function viewSummary(m) {
+  const all = sorted(), types = typeHistory(all);
+  const S = ui.sum || (ui.sum = { occ: 'annual', year: '', type: '', from: '', to: '', assess: '', remark: '' });
+  const years = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
+  const setDefaults = () => {
+    if (S.occ === 'annual') { if (!years.includes(S.year)) S.year = years[0] || String(new Date().getFullYear()); S.from = S.year + '-01-01'; S.to = S.year + '-12-31'; }
+    else { if (!types.some(t => t.type === S.type)) S.type = types[0]?.type || ''; const t = types.find(x => x.type === S.type); S.from = t?.first || ''; S.to = t?.last || ''; }
+  };
+  if (!S.from || !S.to) setDefaults();
+  const list = all.filter(f => f.date >= S.from && f.date <= S.to && (S.occ === 'annual' || !S.type || f.ac_type === S.type));
+  // group: class -> type -> sums
+  const groups = {}; list.forEach(f => { const cls = CLASS_OF[fleetOf(f.ac_type)?.sil] || 'OTHER'; const g = groups[cls] || (groups[cls] = {}); addTo(g[f.ac_type] || (g[f.ac_type] = zero()), f); });
+  const total = sumOf(list), ink = S.occ === 'annual' ? 'annual' : 'eoc';
+  const v = n => n > 0.04 ? h1(n) : '–';
+  const cells = s => [s.d1, s.d2, s.dd, s.n1, s.n2, s.nd, s.t, s.cap, s.sim, s.act].map(x => `<td>${v(x)}</td>`).join('');
+  const blank = '<td></td>'.repeat(10);
+  const occTxt = S.occ === 'annual' ? 'ANNUAL' : 'END OF COURSE';
+  const rows = [];
+  Object.keys(groups).sort().forEach((cls, gi) => {
+    rows.push(`<tr><td>${gi === 0 ? dShort(S.to) : ''}</td><td>${gi === 0 ? occTxt : ''}</td><td class="l">${cls}</td>${blank}</tr>`);
+    Object.keys(groups[cls]).sort().forEach(t => rows.push(`<tr><td></td><td></td><td class="l ind">${esc(t)}</td>${cells(groups[cls][t])}</tr>`));
+  });
+  if (!rows.length) rows.push(`<tr><td>${dShort(S.to)}</td><td>${occTxt}</td><td class="l">–</td>${blank}</tr>`);
+  rows.push(`<tr class="tf"><td></td><td></td><td class="l ind">TOTAL FLYING</td>${cells(total)}</tr>`);
+  const line = (k, val) => `<div class="cl"><span>${k}</span><b>:</b><span class="fill">${esc(val || '')}</span></div>`;
+  m.innerHTML = `<div class="printzone">
+  <div class="head"><h1>Periodic summary</h1></div>
+  <div class="card" style="margin-bottom:16px">
+    <label>Occasion</label>
+    <div class="seg" id="occ" style="max-width:420px">${[['annual', 'Annual'], ['eoc', 'End of course']].map(([k, l]) => `<button type="button" data-o="${k}" class="${S.occ === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="row" style="margin-top:12px">
+      ${S.occ === 'annual' ? `<div><label for="sy">Year</label><select id="sy">${(years.length ? years : [S.year]).map(y => `<option ${y === S.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>`
+      : `<div><label for="sty">Course aircraft</label><select id="sty">${types.map(t => `<option value="${esc(t.type)}" ${t.type === S.type ? 'selected' : ''}>${esc(t.type)} (${yrs(t)})</option>`).join('')}</select></div>`}
+      <div><label for="sfrBtn">Period from</label>${dateField('sfr', S.from)}</div>
+      <div><label for="stoBtn">Period to</label>${dateField('sto', S.to)}</div>
+    </div>
+    <div class="row">
+      <div><label for="sas">Assessment of ability (optional)</label><input id="sas" value="${esc(S.assess)}" placeholder="LEAVE BLANK TO WRITE BY HAND"></div>
+      <div><label for="srm">Remark (optional)</label><input id="srm" value="${esc(S.remark)}"></div>
+    </div>
+    <div class="btns"><button class="btn" id="sPrint">Print / Save PDF</button><span class="hint">${S.occ === 'annual' ? 'Annual is written in red.' : 'End of course is written in blue.'} ${list.length} flights in this period. Signature and date are left blank for your OC.</span></div>
+  </div>
+  <div class="sheets preview-sheets"><div class="sheet psum ${ink}">
+    <div class="sh"><span>PERIODIC SUMMARY</span><span>SECTION 6</span></div>
+    <div class="scroll"><table>
+      <tr><th rowspan="2">Date</th><th rowspan="2">Occasion</th><th rowspan="2">Class/Type of A/C</th><th colspan="3">Day Flying</th><th colspan="3">Night Flying</th><th colspan="2">Flight Time</th><th colspan="2">Instrument Flying</th></tr>
+      <tr>${['1st Pilot (1)', '2nd Pilot (2)', 'Dual (3)', '1st Pilot (4)', '2nd Pilot (5)', 'Dual (6)', 'Total (7)', 'Captain (8)', 'Sim (9)', 'Act (10)'].map(h => `<th>${h}</th>`).join('')}</tr>
+      ${rows.join('')}
+    </table></div>
+    <div class="cert">
+      <p>CERTIFIED CORRECT FOR PERIOD <b>${dOrd(S.from)}</b> TO <b>${dOrd(S.to)}</b></p>
+      ${line('SIGNATURE')}${line('DATE')}${line('ASSESSMENT OF ABILITY', S.assess)}${line('REMARK', S.remark)}
+    </div>
+  </div></div></div>`;
+  const re = () => { saveUi(); viewSummary(m); };
+  $('#occ').onclick = e => { const b = e.target.closest('[data-o]'); if (b && b.dataset.o !== S.occ) { S.occ = b.dataset.o; setDefaults(); re(); } };
+  if ($('#sy')) $('#sy').onchange = e => { S.year = e.target.value; setDefaults(); re(); };
+  if ($('#sty')) $('#sty').onchange = e => { S.type = e.target.value; setDefaults(); re(); };
+  $('#sfr').onchange = e => { S.from = e.target.value; re(); };
+  $('#sto').onchange = e => { S.to = e.target.value; re(); };
+  $('#sas').onchange = e => { S.assess = e.target.value.trim().toUpperCase(); re(); };
+  $('#srm').onchange = e => { S.remark = e.target.value.trim().toUpperCase(); re(); };
+  $('#sPrint').onclick = () => print();
 }
 
 /* ================= scan (photos / PDF of paper logbook) ================= */
@@ -901,7 +972,7 @@ function viewSettings(m) {
           <div class="btns"><label class="btn ghost" for="imp" style="color:var(--blue2)">Import CSV</label><input type="file" id="imp" accept=".csv,.txt,text/csv" hidden>
           <button class="btn ghost" id="expCsv">Export CSV</button><button class="btn ghost" id="expJson">Backup JSON</button></div></div>
         <div class="card"><h2>Account</h2><p class="hint">${DEMO ? 'Demo mode: data is kept in this browser only.' : 'Signed in as ' + esc(user?.email)}</p>
-          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
+          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#summary">Periodic summary</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
       </div>
     </div>
     <div class="card" id="fleet"><h2>My aircraft</h2>

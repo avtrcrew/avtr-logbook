@@ -7,6 +7,7 @@ A pilot logbook web app (PWA) — install it on your phone with "Add to Home Scr
 - **Logbook**: grouped by month with B/F, monthly summary and C/F.
 - **Stats**: hours by month/year, aircraft no., captain, station, callsign, approaches.
 - **Scan logbook**: photos, a PDF or a CSV (any column layout) are read into rows you check and import. Paper pages and other CSV layouts are read by AI (Claude); a CSV in this app's own format is imported directly.
+- **Periodic summary** (Section 6): Annual (red) or End of course (blue) totals per class and type of aircraft for a period, with the CERTIFIED CORRECT lines; print or save as PDF.
 - **Print PDF**: A4 landscape in logbook format (B/F & C/F on every page, monthly summary rows).
 - **CSV import/export**, JSON backup, demo mode (`?demo`).
 
