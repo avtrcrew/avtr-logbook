@@ -402,8 +402,8 @@ function viewAdd(m) {
   const last = sorted().slice(-1)[0];
   const pt = !f && ui.pickType; ui.pickType = '';
   const lastOf = t => sorted().filter(x => x.ac_type === t).slice(-1)[0];
-  const v = f || (pt ? { date: today(), ac_type: pt, tail: lastOf(pt)?.tail || fleetOf(pt)?.reg || '', copilot: 'SELF', role: lastOf(pt)?.role && lastOf(pt).role !== 'm' ? lastOf(pt).role : '2' }
-    : { date: today(), ac_type: last?.ac_type || fleet()[0].type, tail: last?.tail || '', copilot: 'SELF', role: last?.role && last.role !== 'm' ? last.role : '2' });
+  const v = f || (pt ? { date: ui.lastDate || today(), ac_type: pt, tail: lastOf(pt)?.tail || fleetOf(pt)?.reg || '', copilot: 'SELF', role: lastOf(pt)?.role && lastOf(pt).role !== 'm' ? lastOf(pt).role : '2' }
+    : { date: ui.lastDate || today(), ac_type: last?.ac_type || fleet()[0].type, tail: last?.tail || '', copilot: 'SELF', role: last?.role && last.role !== 'm' ? last.role : '2' });
   const picks = [...fleet(), ...(v.ac_type && !fleetOf(v.ac_type) ? [{ type: v.ac_type, reg: '', sil: 'c130' }] : [])];
   role = v.role || '2'; apps = (f?.approaches || []).map(a => ({ ...a }));
   const lists = suggestions();
@@ -411,7 +411,7 @@ function viewAdd(m) {
   <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
   <div class="grid2">
   <form class="card" id="ff" autocomplete="off">
-    <div class="row"><div><label for="dateBtn">Date</label>${dateField('date', v.date)}</div></div>
+    <div class="row"><div><label for="dateBtn">Date</label>${dateField('date', v.date)}<div class="hint" id="dateNote" style="margin-top:4px"></div></div></div>
     <div class="acsel">
       <div class="acpic" id="acPic" aria-hidden="true"></div>
       <div class="acf">
@@ -468,6 +468,10 @@ function viewAdd(m) {
   ${['dl1','dl2','dl3','dl4','dl5'].map((id, i) => `<datalist id="${id}">${lists.dl[i].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`).join('')}`;
   setRole(role); drawApps();
   const form = $('#ff');
+  // The date stays as you last picked it (handy when filling in old flights); a note shows when it is not today.
+  const dateNote = () => { const d = $('#date').value, n = $('#dateNote'); n.innerHTML = !editId && d && d !== today() ? `Kept from your last entry · <button type="button" class="linkbtn" id="dToday">Use today</button>` : ''; const t = $('#dToday'); if (t) t.onclick = () => setDateField('date', today()); };
+  $('#date').addEventListener('change', () => { if (!editId) { ui.lastDate = $('#date').value; saveUi(); } dateNote(); });
+  dateNote();
   // aircraft picker: choosing a type fills the registration prefix; typing a registration picks the type
   const tailsOf = t => [...new Set(sorted().reverse().filter(x => x.ac_type === t).map(x => x.tail).filter(Boolean))].slice(0, 8);
   let shown = '';
@@ -505,7 +509,7 @@ function viewAdd(m) {
       if (Date.now() - armed > 3000) { armed = Date.now(); $('#del').textContent = 'Tap again to delete'; return; }
       try { await store.del(f.id); flights = flights.filter(x => x.id !== f.id); writeCache(); editId = null; toast('Deleted'); go('log'); } catch (e) { toast('Could not delete: ' + errMsg(e)); }
     };
-    $('#dup').onclick = () => { editId = null; setDateField('date', today()); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
+    $('#dup').onclick = () => { editId = null; setDateField('date', ui.lastDate || today()); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
   }
   form.onsubmit = async e => {
     e.preventDefault();
@@ -520,6 +524,7 @@ function viewAdd(m) {
     const btn = $('#save'); btn.disabled = true;
     try {
       const saved = await store.save(rec);
+      if (!editId) { ui.lastDate = rec.date; saveUi(); }
       const i = flights.findIndex(x => x.id === saved.id); if (i >= 0) flights[i] = saved; else flights.push(saved);
       writeCache();
       toast(editId ? 'Changes saved' : 'Flight saved ✓');

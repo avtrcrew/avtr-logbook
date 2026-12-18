@@ -155,6 +155,7 @@ dialog.cal{width:min(380px,94vw);padding:16px}
 .calgrid button{min-height:44px;border:1px solid transparent;border-radius:10px;background:var(--zone);color:var(--ink);font:500 16px Inter,sans-serif;cursor:pointer}
 .calgrid button.now{border-color:var(--blue2)}
 .calgrid button.sel{background:var(--blue);color:#fff}
+.linkbtn{background:none;border:0;padding:0 2px;color:var(--blue2);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;min-height:24px}
 @media print{
  @page{size:A4 landscape;margin:7mm}
  body{background:#fff;color:#000}
