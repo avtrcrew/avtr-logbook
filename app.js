@@ -217,7 +217,7 @@ const Remote = {
   async del(id) { const { error } = await sb.from('flights').delete().eq('id', id); if (error) throw error; },
   async getSettings() { const { data, error } = await sb.from('settings').select('*').maybeSingle(); if (error) throw error; return data; },
   async saveSettings(s) {
-    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, updated_at: new Date().toISOString() };
+    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, crew_role: s.crew_role || 'pilot', updated_at: new Date().toISOString() };
     const { error } = await sb.from('settings').upsert(row); if (error) throw error;
   }
 };
@@ -270,7 +270,7 @@ const IC = {
   out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>'
 };
 // profile picture: a photo saved in settings, or the initials of the name
-const initials = () => { const n = (settings.full_name || user?.email || 'P').replace(/\b(BIN|BINTI|BT|B)\b/g, ' ').trim().split(/\s+/); return ((n[0] || 'P')[0] + (n.length > 1 ? n[n.length - 1][0] : '')).toUpperCase(); };
+const initials = () => { const own = (settings.full_name || user?.email || 'P').split(/\s+(?:BIN|BINTI|BT|B\.|A\/L|A\/P)\s+/i)[0].trim().split(/\s+/); return ((own[0] || 'P')[0] + (own[1] ? own[1][0] : '')).toUpperCase(); }; // own name, before BIN / BINTI
 const avatar = (cls = '') => settings.photo ? `<img class="ava ${cls}" src="${esc(settings.photo)}" alt="">` : `<span class="ava ${cls}">${esc(initials())}</span>`;
 function curSummary() {
   const st = checksList().map(c => checkState(c));
@@ -283,8 +283,8 @@ function openDrawer() {
   const L = (h, ic, t, extra = '') => `<a href="#${h}" class="${r === h ? 'on' : ''}">${IC[ic]}<span>${t}</span>${extra}</a>`;
   const d = document.createElement('div'); d.className = 'drawer-wrap'; d.id = 'drawer';
   d.innerHTML = `<div class="drawer-bg" data-close></div><aside class="drawer" role="dialog" aria-label="Menu">
-    <div class="dhead"><label class="davaw" title="Change photo">${avatar('big')}${DEMO ? '' : '<input type="file" accept="image/*" id="photoIn" hidden><span class="dcam">Edit</span>'}</label>
-      <div><b>${esc(settings.rank ? settings.rank + ' ' + settings.full_name : (settings.full_name || (DEMO ? 'Demo pilot' : 'Your name')))}</b><small>${esc(settings.unit || '')}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
+    <div class="dhead"><label class="davaw" title="Change photo">${avatar('big')}<input type="file" accept="image/*" id="photoIn" hidden><span class="dcam">${settings.photo ? 'Change' : 'Add photo'}</span></label>
+      <div><b>${esc(settings.rank ? settings.rank + ' ' + settings.full_name : (settings.full_name || (DEMO ? 'Demo pilot' : 'Your name')))}</b><small>${esc(CREW[crewRole()])}${settings.unit ? ' · ' + esc(settings.unit) : ''}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
     <nav class="dnav">
       ${L('home', 'home', 'Home')}${L('log', 'log', 'Logbook')}${L('add', 'add', 'Add flight')}${L('stats', 'stats', 'Stats')}
       <hr>
@@ -303,14 +303,28 @@ function openDrawer() {
   };
   const out = $('#dOut', d); if (out) out.onclick = async () => { closeDrawer(); await sb.auth.signOut(); };
   const pin = $('#photoIn', d); if (pin) pin.onchange = async () => {
-    const f = pin.files[0]; if (!f) return;
-    try {
-      const img = await createImageBitmap(f), n = 192, c = document.createElement('canvas'); c.width = c.height = n;
-      const k = Math.min(img.width, img.height); c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, n, n);
-      const ns = { ...settings, photo: c.toDataURL('image/jpeg', .82) }; await store.saveSettings(ns); settings = ns; writeCache();
-      toast('Photo saved'); shell(); render(); openDrawer();
-    } catch (err) { toast('Could not use that photo: ' + errMsg(err)); }
+    try { await savePhoto(pin.files[0]); openDrawer(); } catch (err) { toast('Could not use that photo: ' + errMsg(err)); }
   };
+}
+// Crew roles. Each role will get its own logbook layout; pilot is the one built so far.
+const CREW = { pilot: 'Pilot', navigator: 'Navigator', fe: 'Flight Engineer', lm: 'Loadmaster', steward: 'Air Stewardess / Steward' };
+const crewRole = () => CREW[settings.crew_role] ? settings.crew_role : 'pilot';
+const crewReady = r => r === 'pilot'; // other layouts are added when their logbook pages are supplied
+async function loadPhoto(file) {
+  if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Choose a photo');
+  let src, url;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) { url = URL.createObjectURL(file); src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This photo format cannot be read. Try a JPEG or PNG, or a screenshot of it.')); i.src = url; }); }
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight, k = Math.min(w, h), n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  c.getContext('2d').drawImage(src, (w - k) / 2, (h - k) / 2, k, k, 0, 0, n, n);
+  if (url) URL.revokeObjectURL(url);
+  return c.toDataURL('image/jpeg', .85);
+}
+async function savePhoto(file) {
+  const photo = file ? await loadPhoto(file) : null;
+  const ns = { ...settings, photo }; await store.saveSettings(ns); settings = ns; writeCache();
+  const b = $('#avaBtn'); if (b) b.innerHTML = avatar();
+  toast(photo ? 'Photo saved' : 'Photo removed');
 }
 function closeDrawer() { const d = $('#drawer'); if (d) d.remove(); document.body.classList.remove('noscroll'); }
 addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
@@ -1274,6 +1288,10 @@ function viewSettings(m) {
     <div class="grid2">
       <form class="card" id="sf1">
         <h2>Profile</h2>
+        <div class="profrow"><label class="davaw" for="setPhoto">${avatar('big')}<span class="dcam">${settings.photo ? 'Change' : 'Add photo'}</span></label><input type="file" accept="image/*" id="setPhoto" hidden>
+          <div><b>Profile photo</b><p class="hint" style="margin:2px 0 6px">Shown at the top left. Tap it to open the menu.</p><div class="btns"><label class="btn ghost" for="setPhoto">${settings.photo ? 'Change photo' : 'Upload photo'}</label>${settings.photo ? '<button type="button" class="btn ghost" id="rmPhoto">Remove</button>' : ''}</div></div></div>
+        <div class="row"><div><label for="crew_role">Crew role</label><select id="crew_role">${Object.entries(CREW).map(([k, l]) => `<option value="${k}" ${crewRole() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        <p class="hint" id="crewNote" style="margin-top:-4px"></p>
         <div class="row"><div><label for="rank">Rank</label><input id="rank" value="${esc(settings.rank)}" placeholder="CAPT"></div><div><label for="full_name">Name</label><input id="full_name" value="${esc(settings.full_name)}"></div></div>
         <div class="row"><div><label for="unit">Unit</label><input id="unit" value="${esc(settings.unit)}"></div></div>
         <h2 style="margin-top:8px">Totals brought forward</h2>
@@ -1329,11 +1347,15 @@ function viewSettings(m) {
       try { for (const f of wrong) { const n = await store.save({ ...f, ac_type: guessType(f.tail, f.ac_type) }); flights[flights.indexOf(f)] = n; } writeCache(); toast(wrong.length + ' corrected'); } catch (err) { toast('Failed: ' + errMsg(err)); }
     }
   };
+  const crewNote = () => { const r = $('#crew_role').value; $('#crewNote').textContent = crewReady(r) ? '' : `The ${CREW[r]} logbook layout is being prepared. Until it is ready you can log with the pilot layout.`; };
+  $('#crew_role').onchange = crewNote; crewNote();
+  $('#setPhoto').onchange = async e => { try { await savePhoto(e.target.files[0]); render(); } catch (err) { toast('Could not use that photo: ' + errMsg(err)); } };
+  if ($('#rmPhoto')) $('#rmPhoto').onclick = async () => { try { await savePhoto(null); render(); } catch (err) { toast('Failed: ' + errMsg(err)); } };
   if (ui.scrollTo === 'fleet') { ui.scrollTo = ''; setTimeout(() => $('#fleet').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }
   $('#sf1').onsubmit = async e => {
     e.preventDefault();
     const bf = {}; BFK.forEach(([k]) => bf[k] = r1($('#bf_' + k).value));
-    const ns = { ...settings, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
+    const ns = { ...settings, crew_role: $('#crew_role').value, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
     try { await store.saveSettings(ns); settings = ns; writeCache(); shell(); render(); toast('Settings saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
   if ($('#inst')) $('#inst').onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $('#inst').style.display = 'none'; };
