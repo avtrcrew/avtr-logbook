@@ -309,3 +309,22 @@ dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 .docs{margin:4px 0 6px}.docrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--card)}
 .doclink{flex:1;min-width:0;display:flex;gap:6px;background:none;border:0;padding:0;color:var(--blue2);font:inherit;font-weight:600;text-align:left;cursor:pointer}
 .doclink span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docrow small{white-space:nowrap}
+/* currency at a glance */
+.glance{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:6px;align-items:start;background:light-dark(#0f1a33,#101828);color:#fff;border-radius:18px;padding:16px 10px 12px;margin-bottom:12px}
+.ring{position:relative;text-align:center}.ringsvg{width:100%;max-width:120px;display:block;margin:0 auto;transform:rotate(-90deg)}
+.ringsvg circle{fill:none;stroke-width:8;stroke-linecap:butt}.ringsvg .rtrack{stroke:rgba(255,255,255,.14)}.ringsvg .rfull{stroke:rgba(255,255,255,.85);stroke-width:4}
+.ring .rin{position:absolute;left:0;right:0;top:0;aspect-ratio:1;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .rin b{font:600 clamp(15px,4.6vw,24px)/1 "Space Grotesk",sans-serif}.ring.main .rin b{font-size:clamp(20px,6vw,30px)}.ring .rin b small{font-size:.55em;opacity:.7}
+.ring .rin span{font-size:11px;opacity:.75;margin-top:3px}.ring em{display:block;font-style:normal;font-size:12px;opacity:.85;margin-top:6px}.ring em .ckdot{width:8px;height:8px;margin-right:4px}
+.ckf{margin:0 0 10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.ckf .chip{white-space:nowrap;flex:none}.ckf .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.rpanel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px 6px;margin-bottom:12px}
+.rph{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.08em;color:var(--mut);font-weight:700;margin-bottom:4px}.rph span{flex:1}.rph a{letter-spacing:0;font-size:12px}
+.rpadd{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--blue2);font:600 18px/1 inherit;cursor:pointer}
+.rrow{display:block;width:100%;background:none;border:0;border-top:1px solid var(--line);padding:10px 0 9px;text-align:left;color:var(--ink);font:inherit;cursor:pointer}.rpanel .rph+.rrow{border-top:0}
+.rtop{display:flex;align-items:center;gap:6px;font-size:14px}.rtop b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.rtop .ckdot{margin:0 2px 0 0;flex:none}
+.rleft{color:var(--mut);white-space:nowrap;flex:1}.rleft::before{content:"| ";opacity:.5}.rdue{color:var(--mut);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rrow.over .rleft{color:var(--red)}.rrow.soon .rleft{color:light-dark(#b37400,#ffc247)}
+.rbar{display:block;height:6px;border-radius:3px;background:var(--line);margin-top:7px;overflow:hidden}.rbar i{display:block;height:100%;background:#22a35a;border-radius:3px}
+.rrow.soon .rbar i{background:#e8a317}.rrow.over .rbar i{background:var(--red)}.rrow.none .rbar i{background:var(--mut)}
+.linkbtn{background:none;border:0;padding:0;color:var(--blue2);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
+@media (max-width:420px){.glance{grid-template-columns:repeat(4,1fr);padding:14px 6px 10px}.rtop{font-size:13px}}

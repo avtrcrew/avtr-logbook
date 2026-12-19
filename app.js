@@ -1229,16 +1229,40 @@ function viewChecks(m) {
     return `<section class="cursec"><div class="head" style="margin:18px 0 8px"><h2 style="margin:0">${GRP[g]}</h2><button class="btn ghost" type="button" data-new="${g}">+ Add${g === 'rq' ? ' RQ' : ''}</button></div>
       ${extra}${l.length ? `<div class="curgrid">${l.map(card).join('')}</div>` : g === 'rq' ? '' : '<div class="empty">Nothing here yet.</div>'}</section>`;
   };
-  m.innerHTML = `<div class="head"><h1>Currency</h1></div>
-  <div class="cursum">
+  // ---- at a glance: rings + one compact row per item (tap a row to open it) ----
+  const view = ui.ckView || 'list', flt = ui.ckF || 'all';
+  const FL = { all: 'All', over: 'Overdue', soon: 'Due soon', cat: 'Cat & std cx', gen: 'Checks', rq: 'RQ' };
+  const pass = x => flt === 'all' || (['over', 'soon'].includes(flt) ? x.s.cls === flt : grpOf(x.c) === flt);
+  const nOk = all.filter(x => x.s.cls === 'ok').length, nSet = all.filter(x => x.s.cls !== 'none').length;
+  const now = new Date(), ago = d => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - d)), fl = sorted();
+  const per = (lbl, from) => { const l = fl.filter(f => f.date >= from), t = sumOf(l); return { lbl, h: t.t, n: l.length }; };
+  const P = [per('28 days', ago(28)), per('90 days', ago(90)), per('12 months', ymd(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())))];
+  const C = 2 * Math.PI * 42, seg = (n, off, col) => n ? `<circle cx="50" cy="50" r="42" stroke="${col}" stroke-dasharray="${C * n / all.length} ${C}" stroke-dashoffset="${-C * off / all.length}"/>` : '';
+  const donut = `<svg viewBox="0 0 100 100" class="ringsvg"><circle cx="50" cy="50" r="42" class="rtrack"/>${seg(cs.over, 0, 'var(--red)')}${seg(cs.soon, cs.over, '#e8a317')}${seg(nOk, cs.over + cs.soon, '#22a35a')}</svg>`;
+  const left = x => { const d = x.s.days; return x.s.cls === 'none' ? 'Not entered' : d >= 1e6 ? 'No expiry' : d < 0 ? `${-d} day${d === -1 ? '' : 's'} over` : `${d} day${d === 1 ? '' : 's'} left`; };
+  const remain = c => { const due = dueOf(c); if (!due) return c.done ? 100 : 0; if (!c.done) { const d = Math.round((parseD(due) - parseD(today())) / 864e5); return d < 0 ? 0 : Math.min(100, d / ((+c.months || 12) * 30.44) * 100); } return 100 - barPct(c); };
+  const row = x => `<button type="button" class="rrow ${x.s.cls}" data-i="${x.i}"><span class="rtop"><i class="ckdot ${x.s.cls}"></i><b>${esc(x.c.name)}</b><span class="rleft">${left(x)}</span><span class="rdue">${dueOf(x.c) ? dmy(dueOf(x.c)) : x.c.done && !+x.c.months ? 'QUAL' : '–'}${docsOf(x.c).length ? ' 📎' : ''}</span></span><span class="rbar"><i style="width:${remain(x.c).toFixed(0)}%"></i></span></button>`;
+  const panel = g => { const l = all.filter(x => grpOf(x.c) === g && pass(x)).sort((x, y) => x.s.days - y.s.days); if (!l.length && flt !== 'all' && flt !== g) return '';
+    return `<div class="rpanel"><div class="rph"><span>${GRP[g].toUpperCase()}</span>${g === 'cat' ? `<a href="#setup">${esc(catLine() || 'Set category')}</a>` : ''}<button type="button" class="rpadd" data-new="${g}" aria-label="Add to ${GRP[g]}">+</button></div>
+      ${l.map(row).join('') || `<p class="hint" style="margin:6px 0">${g === 'rq' ? (hasC130() && crewRole() !== 'steward' ? 'No RQ yet. <button type="button" class="linkbtn" id="rqLoad">Load C-130 RQ list</button> or tap +.' : 'No RQ yet. Tap + to add the RQ of your aircraft.') : 'Nothing here yet. Tap +.'}</p>`}</div>`; };
+  m.innerHTML = `<div class="head"><h1>Currency</h1><button class="btn ghost" type="button" id="ckView">${view === 'list' ? 'Cards view' : 'List view'}</button></div>
+  <div class="glance">
+    <div class="ring main">${donut}<div class="rin"><b class="num">${nOk}<small>/${all.length}</small></b><span>current</span></div><em>${cs.over ? `<i class="ckdot over"></i>${cs.over} overdue` : cs.soon ? `<i class="ckdot soon"></i>${cs.soon} due soon` : nSet ? '<i class="ckdot ok"></i>All current' : 'Not set up'}</em></div>
+    ${P.map(x => `<div class="ring"><svg viewBox="0 0 100 100" class="ringsvg"><circle cx="50" cy="50" r="42" class="rtrack"/><circle cx="50" cy="50" r="42" class="rfull"/></svg><div class="rin"><b class="num">${h1(x.h)}</b><span>✈ ${x.n}</span></div><em>${x.lbl}</em></div>`).join('')}
+  </div>
+  <div class="chips ckf">${Object.entries(FL).map(([k, l]) => `<button type="button" class="chip ${flt === k ? 'on' : ''}" data-f="${k}">${l}${k === 'over' && cs.over ? ' ' + cs.over : k === 'soon' && cs.soon ? ' ' + cs.soon : ''}</button>`).join('')}</div>
+  ${view === 'list' ? ['cat', 'gen', 'rq'].map(panel).join('') || '<div class="empty">Nothing in this filter.</div>'
+    : `<div class="cursum">
     <div class="${cs.over ? 'over' : ''}"><b class="num">${cs.over}</b><span>Overdue</span></div>
     <div class="${cs.soon ? 'soon' : ''}"><b class="num">${cs.soon}</b><span>Due soon</span></div>
-    <div class="ok"><b class="num">${all.filter(x => x.s.cls === 'ok').length}</b><span>Current</span></div>
-  </div>
-  ${['cat', 'gen', 'rq'].map(sec).join('')}
-  <p class="hint" style="margin:10px 2px 16px">Tap an item to update it after you renew it.${q.ops ? '' : ' Set your category in <a href="#setup">Profile setup</a>.'}</p>
+    <div class="ok"><b class="num">${nOk}</b><span>Current</span></div>
+  </div>${['cat', 'gen', 'rq'].map(sec).join('')}`}
+  <p class="hint" style="margin:10px 2px 16px">Tap an item to update it, attach its PDF, or set its reminder.${q.ops ? '' : ' Set your category in <a href="#setup">Profile setup</a>.'}</p>
   <div class="card" id="pushCard" style="margin-bottom:14px"></div>
   <div class="btns"><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>`;
+  $('#ckView').onclick = () => { ui.ckView = view === 'list' ? 'cards' : 'list'; saveUi(); viewChecks(m); };
+  $$('[data-f]', m).forEach(b => b.onclick = () => { ui.ckF = b.dataset.f; saveUi(); viewChecks(m); });
+  $$('.rrow', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
   pushCard();
   $$('.curcard', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
   $$('[data-new]', m).forEach(b => b.onclick = () => editCheck(-1, m, b.dataset.new));
