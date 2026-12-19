@@ -217,7 +217,7 @@ const Remote = {
   async del(id) { const { error } = await sb.from('flights').delete().eq('id', id); if (error) throw error; },
   async getSettings() { const { data, error } = await sb.from('settings').select('*').maybeSingle(); if (error) throw error; return data; },
   async saveSettings(s) {
-    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, updated_at: new Date().toISOString() };
+    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, updated_at: new Date().toISOString() };
     const { error } = await sb.from('settings').upsert(row); if (error) throw error;
   }
 };
@@ -316,7 +316,7 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', scan: 'Scan logbook', settings: 'Settings' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Checks', sim: 'Simulator', scan: 'Scan logbook', settings: 'Settings' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
@@ -336,9 +336,9 @@ function shell() {
 function render() {
   if (!$('#main')) shell();
   const r = curRoute();
-  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan' || r === 'summary') && a.dataset.r === 'settings' && a.closest('.bnav'))));
+  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan' || r === 'summary' || r === 'checks' || r === 'sim') && a.dataset.r === 'settings' && a.closest('.bnav'))));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, scan: viewScan, settings: viewSettings })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, scan: viewScan, settings: viewSettings })[r](m);
 }
 let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
 addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
@@ -374,7 +374,7 @@ function viewHome(m) {
   const last = all[all.length - 1], days = last ? Math.round((parseD(today()) - parseD(last.date)) / 864e5) : null;
   m.innerHTML = `
   <div class="head"><h1>${all.length ? h1(grand.t) + ' hrs' : 'Welcome'}</h1><a class="btn" href="#add">${IC.add.replace('<svg', '<svg width="18" height="18"')} Add flight</a></div>
-  <div class="btns" style="margin:-6px 0 14px"><a class="btn ghost" href="#scan">Scan old logbook pages</a><a class="btn ghost" href="#print">Print PDF</a></div>
+  <div class="btns" style="margin:-6px 0 14px"><a class="btn ghost" href="#scan">Scan old logbook pages</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#sim">Simulator</a></div>
   <div class="stack">
     <div class="kpis">
       <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Total hours (C/F)</span></div>
@@ -394,6 +394,7 @@ function viewHome(m) {
         ${all.length ? '<a class="btn ghost" href="#log" style="margin-top:12px">Open logbook</a>' : ''}</div>
     </div>
     ${curAircraft(all)}
+    ${checksCard()}
     ${!all.length && !DEMO ? `<div class="card"><h2>Start here</h2><p>1. Go to <a href="#settings">Settings</a> and enter the <b>Totals brought forward</b> from your logbook.<br>2. Tap <a href="#add">Add flight</a> to log your first flight.<br>3. Have old pages? <a href="#scan">Scan them</a> from photos or a PDF, or import a CSV in <a href="#settings">Settings</a>.</p></div>` : ''}
   </div>`;
   bindRecent(m); bindFleet(m);
@@ -819,6 +820,201 @@ function viewSummary(m) {
   $('#sPrint').onclick = () => print();
 }
 
+/* ================= checks & currency ================= */
+const DEF_CHECKS = [
+  { name: 'AIRCREW MEDICAL', months: 12 }, { name: 'CHECK ABC', months: 6 }, { name: 'DINGHY DRILL', months: 12 },
+  { name: 'SURVIVAL', months: 36 }, { name: 'DECOMPRESSION CHAMBER', months: 36 }, { name: 'UWET', months: 36 },
+].map(c => ({ ...c, done: '', due: '', rn: 1, ru: 'm' }));
+const checksList = () => (Array.isArray(settings.checks) && settings.checks.length ? settings.checks : DEF_CHECKS);
+// Valid for N months: done 14 May 26, 12 months -> due 13 May 27 (the day before the anniversary)
+function dueFrom(done, months) {
+  if (!done || !months) return '';
+  const [y, m, d] = done.split('-').map(Number), t = new Date(y, m - 1 + +months, d);
+  if (t.getDate() !== d) t.setDate(0); // 31 Aug + 6 months -> end of Feb
+  t.setDate(t.getDate() - 1); return ymd(t);
+}
+const dueOf = c => c.due || dueFrom(c.done, c.months);
+const RU = { d: 'days', w: 'weeks', m: 'months' };
+// the day the reminder starts: rn days / weeks / months before the due date (default 1 month)
+function remindOf(c, due = dueOf(c)) {
+  if (!due) return '';
+  const n = +(c.rn ?? 1) || 0, u = c.ru || 'm', [y, m, d] = due.split('-').map(Number);
+  if (u === 'm') { const t = new Date(y, m - 1 - n, d); if (t.getDate() !== d) t.setDate(0); return ymd(t); }
+  return ymd(new Date(y, m - 1, d - n * (u === 'w' ? 7 : 1)));
+}
+const remTxt = c => { const n = +(c.rn ?? 1) || 0, u = RU[c.ru || 'm']; return n ? `${n} ${n === 1 ? u.slice(0, -1) : u} before` : 'On the due date'; };
+// calendar file (.ics): an all-day event on the due date with an alarm at 09:00 on the reminder day and on the due day
+function icsFor(list) {
+  const st = x => x.replace(/-/g, ''), esc2 = x => String(x).replace(/[\\,;]/g, m => '\\' + m);
+  const ev = list.filter(c => dueOf(c)).map(c => {
+    const due = dueOf(c), rem = remindOf(c, due), d = Math.round((parseD(due) - parseD(rem)) / 864e5), nx = new Date(parseD(due)); nx.setDate(nx.getDate() + 1);
+    const before = d > 0 ? `BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${esc2(c.name)} due ${dmy(due)}\r\nTRIGGER:-P${d - 1}DT15H\r\nEND:VALARM\r\n` : '';
+    return `BEGIN:VEVENT\r\nUID:avtr-${st(due)}-${c.name.replace(/[^A-Z0-9]/gi, '')}@avtr-logbook\r\nDTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}\r\nDTSTART;VALUE=DATE:${st(due)}\r\nDTEND;VALUE=DATE:${st(ymd(nx))}\r\nSUMMARY:DUE: ${esc2(c.name)}\r\nDESCRIPTION:${esc2(c.name)} done ${dmy(c.done)} · due ${dmy(due)}. From AVTR Logbook.\r\n${before}BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${esc2(c.name)} due today\r\nTRIGGER:PT9H\r\nEND:VALARM\r\nEND:VEVENT\r\n`;
+  });
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//AVTR Logbook//Checks//EN\r\nCALSCALE:GREGORIAN\r\n${ev.join('')}END:VCALENDAR\r\n`;
+}
+function downloadIcs(list, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([icsFor(list)], { type: 'text/calendar' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function checkState(c) {
+  const due = dueOf(c); if (!due) return { cls: 'none', txt: 'Not entered', days: Infinity };
+  const days = Math.round((parseD(due) - parseD(today())) / 864e5);
+  if (days < 0) return { cls: 'over', txt: `Overdue ${-days} day${days === -1 ? '' : 's'}`, days };
+  if (days === 0) return { cls: 'soon', txt: 'Due today', days };
+  if (today() >= remindOf(c, due)) return { cls: 'soon', txt: `${days} day${days === 1 ? '' : 's'} left`, days };
+  const mo = Math.floor(days / 30.44);
+  return { cls: 'ok', txt: mo >= 1 ? `${mo} month${mo === 1 ? '' : 's'} left` : `${days} days left`, days };
+}
+const dmy = v => v ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(2, 4)}` : '–';
+function checksCard() {
+  const l = checksList().map(c => ({ c, s: checkState(c) })).sort((a, b) => a.s.days - b.s.days);
+  const bad = l.filter(x => x.s.cls === 'over').length, soon = l.filter(x => x.s.cls === 'soon').length;
+  return `<div class="card"><div class="head" style="margin:0 0 6px"><h2 style="margin:0">Checks &amp; currency</h2><a class="btn ghost" href="#checks">Update</a></div>
+    ${bad || soon ? `<p class="hint" style="margin:0 0 6px">${bad ? `<b class="ckover">${bad} overdue</b>` : ''}${bad && soon ? ' · ' : ''}${soon ? `<b class="cksoon">${soon} due soon</b>` : ''}</p>` : ''}
+    <ul class="list cklist">${l.map(({ c, s }) => `<li><span><i class="ckdot ${s.cls}"></i>${esc(c.name)}<br><small>Due ${dmy(dueOf(c))}</small></span><span class="cktxt ${s.cls}">${s.txt}</span></li>`).join('')}</ul></div>`;
+}
+function viewChecks(m) {
+  let cl = checksList().map(c => ({ ...c }));
+  m.innerHTML = `<div class="head"><h1>Checks &amp; currency</h1></div>
+  <p class="hint" style="margin-top:-6px">Enter the date each check was carried out (Date CX). The due date is worked out from how many months it stays valid; change it if your unit gives a different date.</p>
+  <div class="card" id="pushCard" style="margin-bottom:14px"></div>
+  <div class="card"><div id="ckEd"></div>
+    <div class="btns" style="margin-top:12px"><button class="btn ghost" type="button" id="ckAdd">+ Add check</button><button class="btn" type="button" id="ckSave">Save checks</button><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>
+    <p class="hint" style="margin:8px 0 0">Add to calendar saves a calendar file. Open it to add the due date to Google Calendar or your iPhone calendar, with an alarm on your reminder day. Do it again after a check is renewed.</p></div>`;
+  pushCard();
+  const draw = () => {
+    $('#ckEd').innerHTML = cl.map((c, i) => { const s = checkState(c); return `<div class="ckrow" data-i="${i}">
+      <div class="ckname"><label for="ckn${i}">Subject</label><input id="ckn${i}" data-k="name" value="${esc(c.name)}" placeholder="E.G. AIRCREW MEDICAL"></div>
+      <div><label for="ckd${i}Btn">Date CX</label>${dateField('ckd' + i, c.done)}</div>
+      <div><label for="ckm${i}">Valid (months)</label><input id="ckm${i}" data-k="months" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}"></div>
+      <div><label for="ckv${i}Btn">Date due</label>${dateField('ckv' + i, dueOf(c))}</div>
+      <div class="ckrem"><label for="ckr${i}">Remind me</label><div class="ckremin"><input id="ckr${i}" data-k="rn" type="number" inputmode="numeric" min="0" max="365" value="${esc(c.rn ?? 1)}"><select data-k="ru" aria-label="Unit">${Object.entries(RU).map(([k, l]) => `<option value="${k}" ${(c.ru || 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">before</span></div></div>
+      <div class="ckst"><span class="cktxt ${s.cls}">${s.txt}${dueOf(c) && s.cls !== 'over' ? `<small class="hint"> · reminder ${dmy(remindOf(c))}</small>` : ''}</span><span class="btns" style="flex-wrap:nowrap">${dueOf(c) ? `<button type="button" class="chip" data-ics="${i}">Add to calendar</button>` : ''}<button type="button" class="chip" data-del="${i}" aria-label="Remove ${esc(c.name)}">✕</button></span></div></div>`; }).join('') || '<div class="empty">No checks. Add one.</div>';
+  };
+  draw();
+  const row = e => { const r = e.target.closest('[data-i]'); return r ? [r, cl[+r.dataset.i]] : []; };
+  $('#ckEd').addEventListener('change', e => {
+    const [r, c] = row(e); if (!c) return; const id = e.target.id || '';
+    if (id.startsWith('ckd')) { c.done = e.target.value; c.due = ''; draw(); }
+    else if (id.startsWith('ckv')) { c.due = e.target.value === dueFrom(c.done, c.months) ? '' : e.target.value; draw(); }
+    else if (e.target.dataset.k === 'months') { c.months = +e.target.value || ''; c.due = ''; draw(); }
+    else if (e.target.dataset.k === 'rn') { c.rn = Math.max(0, +e.target.value || 0); draw(); }
+    else if (e.target.dataset.k === 'ru') { c.ru = e.target.value; draw(); }
+  });
+  $('#ckEd').addEventListener('input', e => { const [, c] = row(e); if (c && e.target.dataset.k === 'name') c.name = e.target.value.toUpperCase(); });
+  $('#ckEd').onclick = e => {
+    const b = e.target.closest('[data-del]'); if (b) { cl.splice(+b.dataset.del, 1); draw(); return; }
+    const k = e.target.closest('[data-ics]'); if (k) { const c = cl[+k.dataset.ics]; downloadIcs([c], c.name.replace(/[^A-Z0-9]+/gi, '-').toLowerCase() + '-due.ics'); }
+  };
+  $('#ckIcsAll').onclick = () => { const l = cl.filter(c => c.name && dueOf(c)); if (!l.length) return toast('Enter the Date CX first'); downloadIcs(l, 'avtr-checks.ics'); };
+  $('#ckAdd').onclick = () => { cl.push({ name: '', months: 12, done: '', due: '', rn: 1, ru: 'm' }); draw(); $(`#ckn${cl.length - 1}`).focus(); };
+  $('#ckSave').onclick = async () => {
+    const clean = cl.map(c => ({ name: (c.name || '').trim().toUpperCase(), months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm' })).filter(c => c.name);
+    const ns = { ...settings, checks: clean };
+    try { await store.saveSettings(ns); settings = ns; writeCache(); cl = clean.map(c => ({ ...c })); draw(); toast('Checks saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
+  };
+}
+
+/* ---- phone notifications (Web Push from the push-reminders function, every day 09:00 Malaysia time) ---- */
+const PUSH_FN = () => CFG.supabaseUrl + '/functions/v1/push-reminders';
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushFn(action) {
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(PUSH_FN(), { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CFG.supabaseKey, Authorization: 'Bearer ' + (data.session?.access_token || CFG.supabaseKey) }, body: JSON.stringify({ action }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+}
+async function currentSub() { if (!pushOK()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+async function pushCard() {
+  const el = $('#pushCard'); if (!el) return;
+  const head = '<h2>Phone notifications</h2>';
+  if (DEMO) { el.innerHTML = head + '<p class="hint">Sign in to get reminders on your phone.</p>'; return; }
+  if (isIOS() && !standalone()) { el.innerHTML = head + '<p>On iPhone, notifications work only from the app on your Home Screen.</p><p class="hint">In Safari tap <b>Share</b> → <b>Add to Home Screen</b>, open AVTR Logbook from the new icon, then come back to this page.</p>'; return; }
+  if (!pushOK()) { el.innerHTML = head + '<p class="hint">This browser cannot show notifications. Use the Home Screen app on your phone, or Chrome.</p>'; return; }
+  const sub = await currentSub().catch(() => null), perm = Notification.permission;
+  if (perm === 'denied') { el.innerHTML = head + '<p>Notifications are blocked for this app.</p><p class="hint">Turn them on in your phone settings (iPhone: Settings → Notifications → AVTR Logbook), then reopen the app.</p>'; return; }
+  el.innerHTML = head + (sub
+    ? '<p><b class="cktxt ok">On for this phone.</b> Every morning at 09:00 you get a notification on each check\'s reminder day, on the due date, and if it goes overdue.</p><div class="btns"><button class="btn ghost" type="button" id="pTest">Send a test</button><button class="btn ghost" type="button" id="pOff">Turn off on this phone</button></div>'
+    : '<p>Get a notification on this phone when a check is coming due, even when the app is closed. You choose how early under <b>Remind me</b>.</p><div class="btns"><button class="btn" type="button" id="pOn">Turn on notifications</button></div>');
+  const on = $('#pOn', el), test = $('#pTest', el), off = $('#pOff', el);
+  if (on) on.onclick = async () => {
+    on.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== 'granted') { toast('Notifications not allowed'); return pushCard(); }
+      const reg = await navigator.serviceWorker.ready, { publicKey } = await pushFn('key');
+      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(publicKey) });
+      const { error } = await sb.from('push_subs').upsert({ endpoint: s.endpoint, sub: s.toJSON(), user_id: user.id }); if (error) throw error;
+      if (!(Array.isArray(settings.checks) && settings.checks.length)) { const ns = { ...settings, checks: checksList() }; await store.saveSettings(ns); settings = ns; writeCache(); }
+      await pushFn('test').catch(() => {}); toast('Notifications on ✓');
+    } catch (err) { toast('Could not turn on: ' + errMsg(err)); }
+    pushCard();
+  };
+  if (test) test.onclick = async () => { test.disabled = true; try { const r = await pushFn('test'); toast(r.sent ? 'Test sent' : 'No phone found. Turn notifications off and on again.'); } catch (err) { toast('Failed: ' + errMsg(err)); } test.disabled = false; };
+  if (off) off.onclick = async () => { try { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); toast('Notifications off on this phone'); } catch (err) { toast('Failed: ' + errMsg(err)); } pushCard(); };
+}
+
+/* ================= simulator practices (Section 7) ================= */
+const simsList = () => (Array.isArray(settings.sims) ? settings.sims : []).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+async function saveSims(list) { const ns = { ...settings, sims: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
+function viewSim(m) {
+  const all = simsList(), ed = ui.simEdit ? all.find(x => x.id === ui.simEdit) : null;
+  const last = all[all.length - 1] || {}, tot = l => l.reduce((a, x) => [a[0] + (+x.p1 || 0), a[1] + (+x.p2 || 0)], [0, 0]);
+  const T = tot(all), byType = {}; all.forEach(x => { const k = x.type || '–'; byType[k] = (byType[k] || 0) + (+x.p1 || 0) + (+x.p2 || 0); });
+  const types = [...new Set([...fleet().map(a => a.type), ...all.map(x => x.type)].filter(Boolean))];
+  const remarks = [...new Set(all.slice().reverse().map(x => x.remarks).filter(Boolean))].slice(0, 3);
+  const v = ed || { date: ui.simDate || today(), type: last.type || types[0] || '', duty: '', p1: '', p2: '', remarks: '' };
+  const years = {}; all.forEach(x => (years[x.date.slice(0, 4)] = years[x.date.slice(0, 4)] || []).push(x));
+  m.innerHTML = `<div class="printzone"><div class="head"><h1>Simulator</h1><button class="btn ghost noprint" type="button" id="simPrint">Print Section 7</button></div>
+  <div class="kpis noprint" style="margin-bottom:14px">
+    <div class="kpi hero"><b class="num">${h1(T[0] + T[1])}</b><span>Simulator hours</span></div>
+    <div class="kpi"><b class="num">${all.length}</b><span>Practices</span></div>
+    <div class="kpi"><b class="num">${h1(T[0])}</b><span>1st Pilot</span></div>
+    <div class="kpi"><b class="num">${h1(T[1])}</b><span>2nd Pilot</span></div>
+  </div>
+  <form class="card noprint" id="simF" style="margin-bottom:14px"><h2>${ed ? 'Edit practice' : 'Add practice'}</h2>
+    <div class="row">
+      <div><label for="sdBtn">Date</label>${dateField('sd', v.date)}</div>
+      <div><label for="sty2">Aircraft type</label><select id="sty2">${types.map(t => `<option ${t === v.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+      <div><label for="sdu">Duty or practice</label><input id="sdu" value="${esc(v.duty)}" placeholder="E.G. SIM 1, ITR, CP1" required></div>
+    </div>
+    <div class="row">
+      <div><label for="sp1">1st Pilot time</label><input id="sp1" type="number" inputmode="decimal" step="0.1" min="0" value="${+v.p1 ? esc(v.p1) : ''}"></div>
+      <div><label for="sp2">2nd Pilot time</label><input id="sp2" type="number" inputmode="decimal" step="0.1" min="0" value="${+v.p2 ? esc(v.p2) : ''}"></div>
+    </div>
+    <label for="srm">Remarks</label><input id="srm" value="${esc(v.remarks)}" placeholder="E.G. CERTIFIED FLIGHT SIMULATOR C130H PRACTICE CARRIED OUT AT ...">
+    ${remarks.length ? `<div class="chips" id="srmc">${remarks.map(r => `<button type="button" class="chip" data-r="${esc(r)}">${esc(r.length > 40 ? r.slice(0, 40) + '…' : r)}</button>`).join('')}</div>` : ''}
+    <div class="btns" style="margin-top:12px"><button class="btn" id="simSave">${ed ? 'Save changes' : 'Save practice'}</button>${ed ? '<button type="button" class="btn ghost" id="simCancel">Cancel</button><button type="button" class="btn danger" id="simDel">Delete</button>' : ''}</div>
+  </form>
+  ${all.length ? `<div class="card noprint" style="margin-bottom:14px"><h2>Hours by aircraft type</h2>${hbars(byType, 'h')}</div>` : ''}
+  <div class="sheets"><div class="sheet simsheet"><h2 class="simtitle">RECORD OF FLIGHT SIMULATOR PRACTICES <small>SECTION 7</small></h2>
+  ${all.length ? Object.keys(years).sort().reverse().map(y => { const l = years[y], t = tot(l); return `<h3 class="noprint" style="margin:16px 0 6px">${y} <span class="hint">${l.length} practices · ${h1(t[0] + t[1])} hrs</span></h3>
+    <div class="scroll"><table class="simtbl"><thead><tr><th>Date</th><th>Aircraft type</th><th>Duty or practice</th><th>1st Pilot time</th><th>2nd Pilot time</th><th class="l">Remarks</th></tr></thead><tbody>
+    ${l.map(x => `<tr data-sim="${x.id}" class="click"><td>${dmy(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.duty)}</td><td>${+x.p1 ? h1(+x.p1) : ''}</td><td>${+x.p2 ? h1(+x.p2) : ''}</td><td class="l">${esc(x.remarks || '')}</td></tr>`).join('')}
+    <tr class="tf"><td colspan="3">Total ${y}</td><td>${t[0] ? h1(t[0]) : ''}</td><td>${t[1] ? h1(t[1]) : ''}</td><td></td></tr></tbody></table></div>`; }).join('')
+    + `<table class="simtbl simgrand"><tr class="tf"><td colspan="3">Total simulator time</td><td>${h1(T[0])}</td><td>${h1(T[1])}</td><td class="l">${h1(T[0] + T[1])} hrs</td></tr></table>`
+    : '<div class="empty">No simulator practices yet. Add your first above.</div>'}
+  </div></div></div>`;
+  $$('[data-sim]', m).forEach(r => r.onclick = () => { ui.simEdit = r.dataset.sim; viewSim(m); $('#simF').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('#simPrint').onclick = () => print();
+  const rc = $('#srmc'); if (rc) rc.onclick = e => { const b = e.target.closest('[data-r]'); if (b) $('#srm').value = b.dataset.r; };
+  $('#sd').addEventListener('change', () => { if (!ed) ui.simDate = $('#sd').value; });
+  if (ed) {
+    $('#simCancel').onclick = () => { ui.simEdit = null; viewSim(m); };
+    $('#simDel').onclick = async () => { if (!confirm('Delete this practice?')) return; try { await saveSims((settings.sims || []).filter(x => x.id !== ed.id)); ui.simEdit = null; toast('Deleted'); viewSim(m); } catch (e) { toast('Failed: ' + errMsg(e)); } };
+  }
+  $('#simF').onsubmit = async e => {
+    e.preventDefault();
+    const rec = { id: ed ? ed.id : 'S' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: $('#sd').value || today(), type: $('#sty2').value, duty: $('#sdu').value.trim().toUpperCase(),
+      p1: r1($('#sp1').value), p2: r1($('#sp2').value), remarks: $('#srm').value.trim().toUpperCase() };
+    if (!rec.p1 && !rec.p2) return toast('Enter the 1st Pilot or 2nd Pilot time');
+    const list = (settings.sims || []).filter(x => x.id !== rec.id).concat(rec);
+    try { await saveSims(list); ui.simDate = rec.date; saveUi(); ui.simEdit = null; toast(ed ? 'Changes saved' : 'Practice saved ✓'); viewSim(m); } catch (err) { toast('Failed: ' + errMsg(err)); }
+  };
+}
+
 /* ================= scan (photos / PDF of paper logbook) ================= */
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 const SK = 'lb.scan.draft';
@@ -1012,7 +1208,7 @@ function viewSettings(m) {
           <div class="btns"><label class="btn ghost" for="imp" style="color:var(--blue2)">Import CSV</label><input type="file" id="imp" accept=".csv,.txt,text/csv" hidden>
           <button class="btn ghost" id="expCsv">Export CSV</button><button class="btn ghost" id="expJson">Backup JSON</button></div></div>
         <div class="card"><h2>Account</h2><p class="hint">${DEMO ? 'Demo mode: data is kept in this browser only.' : 'Signed in as ' + esc(user?.email)}</p>
-          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#summary">Periodic summary</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
+          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#summary">Periodic summary</a><a class="btn ghost" href="#checks">Checks &amp; currency</a><a class="btn ghost" href="#sim">Simulator</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
       </div>
     </div>
     <div class="card" id="fleet"><h2>My aircraft</h2>

@@ -209,3 +209,23 @@ dialog.cal{width:min(380px,94vw);padding:16px}
 .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;background:var(--zone)}
 .tag.low{background:light-dark(#ffe1b3,#5a3d10)}
 .tag.high{background:light-dark(#d9f2df,#173d22)}
+
+/* checks & currency */
+.ckdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:1px;background:var(--mut)}
+.ckdot.ok{background:#22a35a}.ckdot.soon{background:#e8a317}.ckdot.over{background:var(--red)}
+.cktxt{font-weight:600;font-size:14px;white-space:nowrap}.cktxt.ok{color:light-dark(#178a48,#4cd384)}.cktxt.soon{color:light-dark(#b37400,#ffc247)}.cktxt.over{color:var(--red)}.cktxt.none{color:var(--mut);font-weight:500}
+.ckover{color:var(--red)}.cksoon{color:light-dark(#b37400,#ffc247)}
+.ckrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 110px minmax(0,1fr) auto;gap:10px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
+.ckrow:first-child{border-top:0}
+.ckst{display:flex;gap:8px;align-items:center;min-height:44px}
+@media(max-width:700px){.ckrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ckname{grid-column:1/-1}.ckst{grid-column:1/-1;justify-content:space-between}}
+/* simulator */
+.simtitle{font-size:16px;margin:4px 0 0;display:none}.simtitle small{float:right;font-size:12px}
+.simtbl{width:100%;border-collapse:collapse}.simtbl th,.simtbl td{border:1px solid var(--line);padding:7px 8px;text-align:center;white-space:nowrap}.simtbl td.l,.simtbl th.l{text-align:left;white-space:normal}
+.simtbl tr.click{cursor:pointer}.simtbl tr.tf td{font-weight:700;background:var(--zone)}.simgrand{margin-top:14px}
+@media print{.simsheet .simtitle{display:block;margin-bottom:6pt}.simtbl th,.simtbl td{border:.6pt solid #000!important;padding:2pt 4pt;font-size:8pt;color:#000;background:#fff!important}.simsheet .scroll{overflow:visible}}
+.ckremin{display:flex;gap:6px;align-items:center}.ckremin input{width:70px}.ckremin select{width:auto;flex:1}.ckremin .hint{white-space:nowrap}
+.ckrow{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 100px minmax(0,1fr) minmax(0,1.3fr)}.ckst{grid-column:1/-1;justify-content:space-between;min-height:0}
+@media(max-width:700px){.ckrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ckrem{grid-column:1/-1}}
+.simsheet{display:block}
+.ckst .cktxt{white-space:normal}.ckst .chip{white-space:nowrap}.simtbl td.l{min-width:220px}

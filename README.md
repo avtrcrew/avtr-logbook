@@ -22,3 +22,11 @@ A pilot logbook web app (PWA) — install it on your phone with "Add to Home Scr
 2. Supabase → Edge Functions → Secrets:
    - `ANTHROPIC_API_KEY` — an Anthropic API key (console.anthropic.com).
    - `SCAN_ALLOWED_EMAILS` (optional) — emails allowed to scan, comma-separated. If not set, only the first account created in the project can scan, so strangers cannot use your API credit.
+
+## Checks & currency, phone reminders
+- **Checks** page: Date CX + months valid gives the due date (editable). Each check has *Remind me N days / weeks / months before*.
+- **Phone notifications**: Edge Function `push-reminders` (Web Push). It makes its own push keys on first use and keeps them in `push_config` (RLS on, no policies: server only). `pg_cron` job `checks-reminders-daily` calls it at 01:00 UTC (09:00 Malaysia) with the `cron_token` from that table. Each reminder (reminder day, due day, overdue) is sent once, logged in `push_log`. On iPhone it works from the Home Screen app (iOS 16.4+).
+- **Add to calendar**: downloads an .ics file (all-day event on the due date, alarm at 09:00 on the reminder day).
+
+## Simulator (Section 7)
+Record of flight simulator practices: date, aircraft type, duty or practice, 1st / 2nd Pilot time, remarks. Totals by year and type; prints in the book layout.
