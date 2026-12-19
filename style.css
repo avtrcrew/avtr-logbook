@@ -306,3 +306,6 @@ dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 .catline small{display:block;font-size:11px;color:var(--mut);letter-spacing:.06em}.catline b{font:600 18px/1.2 "Space Grotesk",sans-serif}
 .rqgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .chk{display:flex;align-items:center;gap:8px;margin:8px 0;font-weight:600}.chk input{width:18px;height:18px}
+.docs{margin:4px 0 6px}.docrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--card)}
+.doclink{flex:1;min-width:0;display:flex;gap:6px;background:none;border:0;padding:0;color:var(--blue2);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.doclink span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docrow small{white-space:nowrap}

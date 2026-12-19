@@ -1218,7 +1218,7 @@ function viewChecks(m) {
       <span class="cc-top"><b>${esc(c.name)}</b><span class="cktxt ${s.cls}">${s.txt}</span></span>
       <span class="cc-due"><small>DUE</small>${dueOf(c) ? dLabel(dueOf(c)) : c.done && !+c.months ? 'No expiry' : 'Not entered'}</span>
       <span class="cc-bar"><i style="width:${barPct(c)}%"></i></span>
-      <span class="cc-foot"><span>Done ${dmy(c.done)}${c.auto === 'sim' ? ' · from Simulator' : ''}</span><span>${dueOf(c) ? '🔔 ' + remTxt(c).toLowerCase() : 'Tap to set up'}</span></span>
+      <span class="cc-foot"><span>Done ${dmy(c.done)}${c.auto === 'sim' ? ' · from Simulator' : ''}${docsOf(c).length ? ' · 📎 ' + docsOf(c).length : ''}</span><span>${dueOf(c) ? '🔔 ' + remTxt(c).toLowerCase() : 'Tap to set up'}</span></span>
     </button>`;
   const sec = g => {
     const l = all.filter(x => grpOf(x.c) === g).sort((x, y) => x.s.days - y.s.days);
@@ -1247,6 +1247,27 @@ function viewChecks(m) {
 }
 // how much of the validity period is used up (for the bar)
 function barPct(c) { const due = dueOf(c); if (!c.done || !due) return 0; const t = parseD(due) - parseD(c.done), u = parseD(today()) - parseD(c.done); return Math.max(0, Math.min(100, Math.round(u / t * 100))); }
+/* documents on a check (cat form, certificate …): private Storage bucket "docs", folder = user id */
+const DOC_MAX = 10 * 1024 * 1024;
+const docsOf = c => Array.isArray(c.files) ? c.files : [];
+async function uploadDoc(file) {
+  if (DEMO || !sb) throw new Error('Sign in to save documents');
+  if (!canWrite()) throw new Error(READONLY_MSG);
+  if (!/^(application\/pdf|image\/)/.test(file.type || '') && !/\.pdf$/i.test(file.name)) throw new Error(file.name + ': PDF or photo only');
+  if (file.size > DOC_MAX) throw new Error(file.name + ' is over 10 MB');
+  const ext = ((file.name.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || 'pdf').toLowerCase();
+  const path = `${user.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await sb.storage.from('docs').upload(path, file, { contentType: file.type || 'application/pdf' });
+  if (error) throw error;
+  return { path, name: file.name.slice(0, 120), size: file.size, at: today() };
+}
+async function openDoc(f) {
+  const w = open('', '_blank'); // opened before the await, so the phone does not block it as a pop-up
+  const { data, error } = await sb.storage.from('docs').createSignedUrl(f.path, 600);
+  if (error) { if (w) w.close(); throw error; }
+  if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+}
+async function removeDocs(l) { const p = l.map(f => f.path).filter(Boolean); if (p.length && sb && !DEMO) { const { error } = await sb.storage.from('docs').remove(p); if (error) throw error; } }
 function editCheck(i, m, grp = 'gen') {
   const all = checksList().map(c => ({ ...c })), isNew = i < 0, c = isNew ? { name: '', months: grp === 'rq' ? 6 : 12, done: '', due: '', rn: 1, ru: 'm', grp } : all[i];
   const d = document.createElement('dialog'); d.className = 'sheet-d'; document.body.appendChild(d);
@@ -1260,6 +1281,7 @@ function editCheck(i, m, grp = 'gen') {
       <label for="ekvBtn">Date due</label>${dateField('ekv', due)}
       <p class="hint" style="margin:4px 0 10px">Worked out from Date CX and months valid. Change it if your unit gives a different date. Leave months empty for a qualification with no expiry.</p>
       <label for="ekr">Remind me</label><div class="ckremin"><input id="ekr" type="number" inputmode="numeric" min="0" max="365" value="${esc(c.rn ?? 1)}"><select id="eku" aria-label="Unit">${Object.entries(RU).map(([k, l]) => `<option value="${k}" ${(c.ru || 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">before due</span></div>
+      <label>Documents (PDF or photo)</label><div id="ekdocs" class="docs"></div>
       <p style="margin:12px 0" id="ekst"></p>
       <div class="btns"><button class="btn" type="submit">Save</button><button type="button" class="btn ghost" data-ics>Add to calendar</button>${isNew ? '' : '<button type="button" class="btn danger" data-del>Delete</button>'}</div></form>`;
     refresh();
@@ -1269,6 +1291,23 @@ function editCheck(i, m, grp = 'gen') {
     $('#ekr', d).oninput = e => { c.rn = Math.max(0, +e.target.value || 0); refresh(); };
     $('#eku', d).onchange = e => { c.ru = e.target.value; refresh(); };
     $('#ekg', d).onchange = e => { c.grp = e.target.value; };
+    drawDocs();
+  };
+  // documents are saved straight away (only the file list of this check; other edits wait for Save)
+  const saveDocs = async () => { const base = checksList().map(x => ({ ...x })); base[i].files = docsOf(c); await saveChecks(base); };
+  const drawDocs = () => {
+    const el = $('#ekdocs', d), l = docsOf(c);
+    el.innerHTML = l.map((f, k) => `<div class="docrow"><button type="button" class="doclink" data-open="${k}">📄 <span>${esc(f.name)}</span></button><small class="hint">${dmy(f.at)} · ${f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB'}</small><button type="button" class="chip" data-rmdoc="${k}" aria-label="Remove ${esc(f.name)}">✕</button></div>`).join('')
+      + (isNew ? '<p class="hint" style="margin:4px 0">Save the check first, then attach the PDF.</p>' : `<label class="btn ghost" for="ekfile">+ Attach PDF</label><input type="file" id="ekfile" accept="application/pdf,image/*" multiple hidden><p class="hint" style="margin:4px 0">E.g. the cat form, std check form or certificate. Up to 10 MB each.</p>`);
+    const fi = $('#ekfile', el); if (!fi) return;
+    fi.onchange = async () => {
+      const files = [...fi.files]; if (!files.length) return;
+      el.querySelector('label.btn').textContent = 'Uploading…';
+      let n = 0;
+      for (const f of files) { try { c.files = [...docsOf(c), await uploadDoc(f)]; n++; } catch (err) { toast(errMsg(err)); } }
+      if (n) { try { await saveDocs(); toast(n === 1 ? 'Document saved ✓' : n + ' documents saved ✓'); } catch (err) { toast('Failed: ' + errMsg(err)); } }
+      drawDocs();
+    };
   };
   // update only the due date and the status line, so a field being typed in is never replaced
   let busy = false;
@@ -1283,11 +1322,14 @@ function editCheck(i, m, grp = 'gen') {
   d.onclick = async e => {
     if (e.target === d || e.target.closest('[data-x]')) return close();
     if (e.target.closest('[data-ics]')) { keep(); downloadIcs([c], (c.name || 'check').replace(/[^A-Z0-9]+/gi, '-').toLowerCase() + '-due.ics'); }
-    if (e.target.closest('[data-del]')) { if (!confirm(`Delete ${c.name}?`)) return; all.splice(i, 1); try { await saveChecks(all); close(); toast('Deleted'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); } }
+    const od = e.target.closest('[data-open]'); if (od) openDoc(docsOf(c)[+od.dataset.open]).catch(err => toast('Could not open: ' + errMsg(err)));
+    const rd = e.target.closest('[data-rmdoc]');
+    if (rd) { const f = docsOf(c)[+rd.dataset.rmdoc]; if (!confirm(`Remove ${f.name}?`)) return; try { await removeDocs([f]); c.files = docsOf(c).filter(x => x !== f); await saveDocs(); toast('Removed'); } catch (err) { toast('Failed: ' + errMsg(err)); } drawDocs(); }
+    if (e.target.closest('[data-del]')) { if (!confirm(`Delete ${c.name}?`)) return; all.splice(i, 1); try { await saveChecks(all); removeDocs(docsOf(c)).catch(() => {}); close(); toast('Deleted'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); } }
   };
   d.onsubmit = async e => {
     e.preventDefault(); keep(); if (!c.name) return toast('Enter the subject');
-    const clean = { name: c.name, months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm', grp: grpOf(c) }; if (c.auto) clean.auto = c.auto;
+    const clean = { name: c.name, months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm', grp: grpOf(c) }; if (c.auto) clean.auto = c.auto; if (docsOf(c).length) clean.files = docsOf(c);
     if (isNew) all.push(clean); else all[i] = clean;
     try { await saveChecks(all); close(); toast('Saved'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
