@@ -321,7 +321,7 @@ const Remote = {
   async del(id) { const { error } = await sb.from('flights').delete().eq('id', id); if (error) throw error; },
   async getSettings() { const { data, error } = await sb.from('settings').select('*').maybeSingle(); if (error) throw error; return data; },
   async saveSettings(s) {
-    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, base: s.base || null, short_name: s.short_name || null, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, crew_role: s.crew_role || 'pilot', updated_at: new Date().toISOString() };
+    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, base: s.base || null, short_name: s.short_name || null, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, crew_role: s.crew_role || 'pilot', quals: s.quals || null, updated_at: new Date().toISOString() };
     const { error } = await sb.from('settings').upsert(row); if (error) throw error;
   }
 };
@@ -400,7 +400,7 @@ function openDrawer() {
   const d = document.createElement('div'); d.className = 'drawer-wrap'; d.id = 'drawer';
   d.innerHTML = `<div class="drawer-bg" data-close></div><aside class="drawer" role="dialog" aria-label="Menu">
     <div class="dhead"><label class="davaw" title="Change photo">${avatar('big')}<input type="file" accept="image/*" id="photoIn" hidden><span class="dcam">${settings.photo ? 'Change' : 'Add photo'}</span></label>
-      <div><b>${esc(callName())}</b><small>${esc(settings.full_name ? [settings.rank, settings.full_name].filter(Boolean).join(' ') : '')}</small><small>${esc(CREW[crewRole()])}${unitLine() ? ' · ' + esc(unitLine()) : ''}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
+      <div><b>${esc(callName())}</b><small>${esc(settings.full_name ? [settings.rank, settings.full_name].filter(Boolean).join(' ') : '')}</small><small>${esc(CREW[crewRole()])}${catLine() ? ' · ' + esc(catLine()) : ''}${unitLine() ? ' · ' + esc(unitLine()) : ''}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
     <nav class="dnav">
       ${L('home', 'home', 'Home')}${L('log', 'log', 'Logbook')}${L('add', 'add', 'Add flight')}${L('stats', 'stats', 'Stats')}
       <hr>
@@ -520,13 +520,13 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', licence: 'Licence', admin: 'Admin', scan: 'Scan logbook', settings: 'Settings' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', licence: 'Licence', admin: 'Admin', scan: 'Scan logbook', settings: 'Settings', setup: 'Profile setup' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
     <div class="bar"><div class="barl"><button type="button" class="avabtn" id="avaBtn" aria-label="Open menu">${avatar()}</button><div class="hname"><b>${esc(callName())}</b><small>${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.unit || CREW[crewRole()])}</small></div></div><a class="brand" href="#home" aria-label="AVTR Logbook home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a></div>
-    <nav class="tabs">${Object.entries(ROUTES).filter(([k]) => k !== 'admin' || isAdmin()).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
+    <nav class="tabs">${Object.entries(ROUTES).filter(([k]) => k !== 'setup' && (k !== 'admin' || isAdmin())).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
   <nav class="bnav">
@@ -540,10 +540,10 @@ function shell() {
 }
 function render() {
   if (!$('#main')) shell();
-  const r = curRoute();
+  const r0 = curRoute(), r = needSetup() && !['licence', 'setup'].includes(r0) ? 'setup' : r0;
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (!['home', 'log', 'add', 'stats'].includes(r) && a.dataset.r === 'menu')));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, licence: viewLicence, admin: viewAdmin, scan: viewScan, settings: viewSettings })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, licence: viewLicence, admin: viewAdmin, scan: viewScan, settings: viewSettings, setup: viewSetup })[r](m);
 }
 let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
 addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
@@ -1140,11 +1140,35 @@ function viewSummary(m) {
 }
 
 /* ================= checks & currency ================= */
-const DEF_CHECKS = [
+const ck = c => ({ done: '', due: '', rn: 1, ru: 'm', grp: 'gen', ...c });
+// default checks; the simulator check is for pilots (its Date CX follows the latest practice on the Simulator page)
+const defChecks = () => [
   { name: 'AIRCREW MEDICAL', months: 12 }, { name: 'CHECK ABC', months: 6 }, { name: 'DINGHY DRILL', months: 12 },
+  { name: 'MAIN LANDING GEAR LOWERING', months: 6 },
+  ...(crewRole() === 'pilot' ? [{ name: 'SIMULATOR', months: 12, auto: 'sim' }] : []),
   { name: 'SURVIVAL', months: 36 }, { name: 'DECOMPRESSION CHAMBER', months: 36 }, { name: 'UWET', months: 36 },
-].map(c => ({ ...c, done: '', due: '', rn: 1, ru: 'm' }));
-const checksList = () => (Array.isArray(settings.checks) && settings.checks.length ? settings.checks : DEF_CHECKS);
+].map(ck);
+const checksList = () => (Array.isArray(settings.checks) && settings.checks.length ? settings.checks : defChecks());
+const GRP = { cat: 'Category & standard checks', gen: 'Checks & drills', rq: 'Role qualifications (RQ)' };
+const grpOf = c => GRP[c.grp] ? c.grp : 'gen';
+// category: ops cat B / C / D, CONV (under conversion) or NIL; instructor cat B or C with the instructor type of the crew role
+const CATS = { B: 'B', C: 'C', D: 'D', CONV: 'CONV (under conversion)', NIL: 'NIL' };
+const INST_T = { pilot: 'QTFI', navigator: 'QNI', fe: 'QFEI', lm: 'QCI', steward: 'QCI' };
+const quals = () => settings.quals || {};
+const needSetup = () => !DEMO && !quals().setup;
+const catLine = () => { const q = quals(); return q.ops ? 'CAT ' + q.ops + (q.inst ? ` · ${q.inst} - ${INST_T[crewRole()]}` : '') : ''; };
+// C-130 role qualifications (MB SSR): 6-monthly, yearly, and special RQ (no expiry unless you set months). p pilot, n navigator, f FE, l loadmaster
+const RQ_C130 = [['PARA', 6, 'pnfl'], ['HE', 6, 'pnfl'], ['CDS', 6, 'pnfl'], ['SURV/MAROP', 6, 'pnfl'], ['TAC NAV', 6, 'pn'],
+  ['MPRT/RHIB', 12, 'pnfl'], ['MPRT/CRRC', 12, 'pnfl'], ['TALO', 12, 'pnfl'], ['HAHO/HALO', 12, 'pnfl'], ['TAC FORM', 12, 'pn'],
+  ['CLOUD SEEDING', '', 'pnfl'], ['MINE LAYING', '', 'pnfl']];
+const RL = { pilot: 'p', navigator: 'n', fe: 'f', lm: 'l', steward: 's' };
+const rqPreset = () => RQ_C130.filter(r => r[2].includes(RL[crewRole()])).map(([name, months]) => ck({ name, months, grp: 'rq' }));
+const hasC130 = () => fleet().some(a => /C-?130/i.test(a.type));
+// the category items made by Profile setup: [name, applies, months]
+function catItems(ops, inst) {
+  const on = ['B', 'C', 'D'].includes(ops), b = ops === 'B';
+  return [['OPS CAT', on, b ? 12 : 6], ['OPS STD CHECK', on, b ? 6 : 3], ['INST CAT', !!inst, 12], ['INST STD CHECK', !!inst, 6], ['INSTRUMENT RATING', on && crewRole() === 'pilot', b ? 6 : 3]];
+}
 // Valid for N months: done 14 May 26, 12 months -> due 13 May 27 (the day before the anniversary)
 function dueFrom(done, months) {
   if (!done || !months) return '';
@@ -1177,7 +1201,8 @@ function downloadIcs(list, name) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function checkState(c) {
-  const due = dueOf(c); if (!due) return { cls: 'none', txt: 'Not entered', days: Infinity };
+  const due = dueOf(c);
+  if (!due) return c.done && !+c.months ? { cls: 'ok', txt: 'Qualified · no expiry', days: 1e6 } : { cls: 'none', txt: 'Not entered', days: Infinity };
   const days = Math.round((parseD(due) - parseD(today())) / 864e5);
   if (days < 0) return { cls: 'over', txt: `Overdue ${-days} day${days === -1 ? '' : 's'}`, days };
   if (days === 0) return { cls: 'soon', txt: 'Due today', days };
@@ -1188,39 +1213,52 @@ function checkState(c) {
 const dmy = v => v ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(2, 4)}` : '–';
 async function saveChecks(list) { const ns = { ...settings, checks: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
 function viewChecks(m) {
-  const list = checksList().map((c, i) => ({ c, i, s: checkState(c) })).sort((x, y) => x.s.days - y.s.days), cs = curSummary();
-  m.innerHTML = `<div class="head"><h1>Currency</h1><button class="btn ghost" type="button" id="ckNew">+ Add</button></div>
+  const all = checksList().map((c, i) => ({ c, i, s: checkState(c) })), cs = curSummary(), q = quals();
+  const card = ({ c, i, s }) => `<button type="button" class="curcard ${s.cls}" data-i="${i}">
+      <span class="cc-top"><b>${esc(c.name)}</b><span class="cktxt ${s.cls}">${s.txt}</span></span>
+      <span class="cc-due"><small>DUE</small>${dueOf(c) ? dLabel(dueOf(c)) : c.done && !+c.months ? 'No expiry' : 'Not entered'}</span>
+      <span class="cc-bar"><i style="width:${barPct(c)}%"></i></span>
+      <span class="cc-foot"><span>Done ${dmy(c.done)}${c.auto === 'sim' ? ' · from Simulator' : ''}</span><span>${dueOf(c) ? '🔔 ' + remTxt(c).toLowerCase() : 'Tap to set up'}</span></span>
+    </button>`;
+  const sec = g => {
+    const l = all.filter(x => grpOf(x.c) === g).sort((x, y) => x.s.days - y.s.days);
+    let extra = '';
+    if (g === 'cat') extra = `<div class="catline"><span><small>CATEGORY</small><b>${esc(catLine() || 'Not set')}</b></span><a class="btn ghost" href="#setup">Edit category</a></div>`;
+    if (g === 'rq' && !l.length) extra = crewRole() === 'steward' ? '<p class="hint">No role qualifications for your crew role. Tap + Add RQ if your unit has one.</p>'
+      : `<p class="hint">RQ differ by aircraft. ${hasC130() ? 'Load the C-130 list (PARA, HE, CDS, SURV/MAROP, TALO …) or add your own.' : 'Add the RQ of your aircraft with + Add RQ.'}</p>${hasC130() ? '<div class="btns" style="margin-bottom:10px"><button class="btn ghost" type="button" id="rqLoad">Load C-130 RQ list</button></div>' : ''}`;
+    return `<section class="cursec"><div class="head" style="margin:18px 0 8px"><h2 style="margin:0">${GRP[g]}</h2><button class="btn ghost" type="button" data-new="${g}">+ Add${g === 'rq' ? ' RQ' : ''}</button></div>
+      ${extra}${l.length ? `<div class="curgrid">${l.map(card).join('')}</div>` : g === 'rq' ? '' : '<div class="empty">Nothing here yet.</div>'}</section>`;
+  };
+  m.innerHTML = `<div class="head"><h1>Currency</h1></div>
   <div class="cursum">
     <div class="${cs.over ? 'over' : ''}"><b class="num">${cs.over}</b><span>Overdue</span></div>
     <div class="${cs.soon ? 'soon' : ''}"><b class="num">${cs.soon}</b><span>Due soon</span></div>
-    <div class="ok"><b class="num">${list.filter(x => x.s.cls === 'ok').length}</b><span>Current</span></div>
+    <div class="ok"><b class="num">${all.filter(x => x.s.cls === 'ok').length}</b><span>Current</span></div>
   </div>
-  <div class="curgrid">${list.map(({ c, i, s }) => `<button type="button" class="curcard ${s.cls}" data-i="${i}">
-      <span class="cc-top"><b>${esc(c.name)}</b><span class="cktxt ${s.cls}">${s.txt}</span></span>
-      <span class="cc-due"><small>DUE</small>${dueOf(c) ? dLabel(dueOf(c)) : 'Not entered'}</span>
-      <span class="cc-bar"><i style="width:${barPct(c)}%"></i></span>
-      <span class="cc-foot"><span>Done ${dmy(c.done)}</span><span>${dueOf(c) ? '🔔 ' + remTxt(c).toLowerCase() : 'Tap to set up'}</span></span>
-    </button>`).join('') || '<div class="empty">No checks yet. Tap + Add.</div>'}</div>
-  <p class="hint" style="margin:6px 2px 16px">Tap a check to update it after you renew it.</p>
+  ${['cat', 'gen', 'rq'].map(sec).join('')}
+  <p class="hint" style="margin:10px 2px 16px">Tap an item to update it after you renew it.${q.ops ? '' : ' Set your category in <a href="#setup">Profile setup</a>.'}</p>
   <div class="card" id="pushCard" style="margin-bottom:14px"></div>
   <div class="btns"><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>`;
   pushCard();
   $$('.curcard', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
-  $('#ckNew').onclick = () => editCheck(-1, m);
+  $$('[data-new]', m).forEach(b => b.onclick = () => editCheck(-1, m, b.dataset.new));
+  const ld = $('#rqLoad', m); if (ld) ld.onclick = async () => { const l = checksList().map(c => ({ ...c })), have = new Set(l.map(c => c.name)); rqPreset().forEach(r => have.has(r.name) || l.push(r)); try { await saveChecks(l); toast('C-130 RQ list added. Tap each to enter the date done.'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); } };
   $('#ckIcsAll').onclick = () => { const l = checksList().filter(c => c.name && dueOf(c)); if (!l.length) return toast('Enter the Date CX first'); downloadIcs(l, 'avtr-checks.ics'); };
 }
 // how much of the validity period is used up (for the bar)
 function barPct(c) { const due = dueOf(c); if (!c.done || !due) return 0; const t = parseD(due) - parseD(c.done), u = parseD(today()) - parseD(c.done); return Math.max(0, Math.min(100, Math.round(u / t * 100))); }
-function editCheck(i, m) {
-  const all = checksList().map(c => ({ ...c })), isNew = i < 0, c = isNew ? { name: '', months: 12, done: '', due: '', rn: 1, ru: 'm' } : all[i];
+function editCheck(i, m, grp = 'gen') {
+  const all = checksList().map(c => ({ ...c })), isNew = i < 0, c = isNew ? { name: '', months: grp === 'rq' ? 6 : 12, done: '', due: '', rn: 1, ru: 'm', grp } : all[i];
   const d = document.createElement('dialog'); d.className = 'sheet-d'; document.body.appendChild(d);
   const draw = () => {
     const s = checkState(c), due = dueOf(c);
     d.innerHTML = `<form method="dialog" class="ckform"><div class="head" style="margin:0 0 8px"><h2 style="margin:0">${isNew ? 'Add check' : esc(c.name)}</h2><button type="button" class="chip" data-x aria-label="Close">✕</button></div>
       <label for="ekn">Subject</label><input id="ekn" value="${esc(c.name)}" placeholder="E.G. AIRCREW MEDICAL" required>
-      <div class="row"><div><label for="ekdBtn">Date CX (done)</label>${dateField('ekd', c.done)}</div><div><label for="ekm">Valid (months)</label><input id="ekm" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}"></div></div>
+      <div class="row"><div><label for="ekdBtn">Date CX (done)</label>${dateField('ekd', c.done)}</div><div><label for="ekm">Valid (months)</label><input id="ekm" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}" placeholder="No expiry"></div></div>
+      <label for="ekg">Group</label><select id="ekg">${Object.entries(GRP).map(([k, l]) => `<option value="${k}" ${grpOf(c) === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${c.auto === 'sim' ? '<p class="hint" style="margin:4px 0 0">Date CX follows your latest practice on the Simulator page.</p>' : ''}
       <label for="ekvBtn">Date due</label>${dateField('ekv', due)}
-      <p class="hint" style="margin:4px 0 10px">Worked out from Date CX and months valid. Change it if your unit gives a different date.</p>
+      <p class="hint" style="margin:4px 0 10px">Worked out from Date CX and months valid. Change it if your unit gives a different date. Leave months empty for a qualification with no expiry.</p>
       <label for="ekr">Remind me</label><div class="ckremin"><input id="ekr" type="number" inputmode="numeric" min="0" max="365" value="${esc(c.rn ?? 1)}"><select id="eku" aria-label="Unit">${Object.entries(RU).map(([k, l]) => `<option value="${k}" ${(c.ru || 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">before due</span></div>
       <p style="margin:12px 0" id="ekst"></p>
       <div class="btns"><button class="btn" type="submit">Save</button><button type="button" class="btn ghost" data-ics>Add to calendar</button>${isNew ? '' : '<button type="button" class="btn danger" data-del>Delete</button>'}</div></form>`;
@@ -1230,6 +1268,7 @@ function editCheck(i, m) {
     $('#ekm', d).oninput = e => { c.months = +e.target.value || ''; c.due = ''; refresh(); };
     $('#ekr', d).oninput = e => { c.rn = Math.max(0, +e.target.value || 0); refresh(); };
     $('#eku', d).onchange = e => { c.ru = e.target.value; refresh(); };
+    $('#ekg', d).onchange = e => { c.grp = e.target.value; };
   };
   // update only the due date and the status line, so a field being typed in is never replaced
   let busy = false;
@@ -1248,7 +1287,7 @@ function editCheck(i, m) {
   };
   d.onsubmit = async e => {
     e.preventDefault(); keep(); if (!c.name) return toast('Enter the subject');
-    const clean = { name: c.name, months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm' };
+    const clean = { name: c.name, months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm', grp: grpOf(c) }; if (c.auto) clean.auto = c.auto;
     if (isNew) all.push(clean); else all[i] = clean;
     try { await saveChecks(all); close(); toast('Saved'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
@@ -1393,7 +1432,17 @@ async function copyText(t) { try { await navigator.clipboard.writeText(t); toast
 
 /* ================= simulator practices (Section 7) ================= */
 const simsList = () => (Array.isArray(settings.sims) ? settings.sims : []).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-async function saveSims(list) { const ns = { ...settings, sims: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
+async function saveSims(list) {
+  const ns = { ...settings, sims: list }, cl = checksList().map(c => ({ ...c }));
+  if (simSync(cl, list)) ns.checks = cl;
+  await store.saveSettings(ns); settings = ns; writeCache();
+}
+// a new practice renews the simulator check: its Date CX is the latest practice
+function simSync(cl, sims = settings.sims || []) {
+  const last = sims.reduce((a, x) => x.date > a ? x.date : a, ''), sc = cl.find(c => c.auto === 'sim');
+  if (!sc || !last || last <= (sc.done || '')) return false;
+  sc.done = last; sc.due = ''; return true;
+}
 function viewSim(m) {
   const all = simsList(), ed = ui.simEdit ? all.find(x => x.id === ui.simEdit) : null;
   const last = all[all.length - 1] || {}, tot = l => l.reduce((a, x) => [a[0] + (+x.p1 || 0), a[1] + (+x.p2 || 0)], [0, 0]);
@@ -1638,6 +1687,85 @@ async function runScan(m) {
 }
 
 /* ================= settings ================= */
+/* ---- profile setup: asked once after sign-up, and from Settings / Currency ---- */
+function viewSetup(m) {
+  const q = quals(), first = !q.setup, cl = checksList(), byName = n => cl.find(c => c.name === n);
+  const dueAt = n => { const c = byName(n); return c ? dueOf(c) : ''; };
+  const haveRq = new Set(cl.filter(c => grpOf(c) === 'rq').map(c => c.name));
+  const D = (id, label, v) => `<div><label for="${id}Btn">${label}</label>${dateField(id, v)}</div>`;
+  m.innerHTML = `<div class="head"><h1>${first ? 'Welcome — set up your profile' : 'Profile setup'}</h1></div>
+  <form class="stack" id="suF">
+    ${first ? '<p class="hint" style="margin:0">Fill this in once. Your category and check dates go into Currency, which reminds you before each is due.</p>' : ''}
+    <div class="card"><h2>You</h2>
+      <div class="row"><div><label for="su_role">Crew role</label><select id="su_role">${Object.entries(CREW).map(([k, l]) => `<option value="${k}" ${crewRole() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+      <div class="row"><div><label for="su_rank">Rank</label><input id="su_rank" value="${esc(settings.rank)}" placeholder="CAPT" required></div><div><label for="su_short">Short name</label><input id="su_short" value="${esc(settings.short_name || '')}" placeholder="JERRY" maxlength="16" required></div></div>
+      <div class="row"><div><label for="su_full">Full name (as in the logbook)</label><input id="su_full" value="${esc(settings.full_name)}" placeholder="MOHAMAD AZRI BIN …"></div></div>
+      <div class="row"><div><label for="su_unit">Unit</label><input id="su_unit" value="${esc(settings.unit)}" placeholder="NO 20 SKN"></div><div><label for="su_base">Base</label><input id="su_base" value="${esc(settings.base || '')}" placeholder="PANGKALAN UDARA SUBANG"></div></div>
+    </div>
+    <div class="card"><h2>Category & standard check</h2>
+      <div class="row"><div><label for="su_ops">Category (CAT)</label><select id="su_ops" required><option value="">Choose…</option>${Object.entries(CATS).map(([k, l]) => `<option value="${k}" ${q.ops === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div><label for="su_inst">Instructor category</label><select id="su_inst"><option value="">None</option>${['B', 'C'].map(k => `<option value="${k}" ${q.inst === k ? 'selected' : ''}>${k} - ${INST_T[crewRole()]}</option>`).join('')}</select></div></div>
+      <div class="row" id="su_opsD">${D('su_oc', 'Ops cat due', dueAt('OPS CAT'))}${D('su_os', 'Ops std check due', dueAt('OPS STD CHECK'))}</div>
+      <div class="row" id="su_irD">${D('su_ir', 'Instrument rating due', dueAt('INSTRUMENT RATING'))}</div>
+      <div class="row" id="su_instD">${D('su_ic', 'Inst cat due', dueAt('INST CAT'))}${D('su_is', 'Inst std check due', dueAt('INST STD CHECK'))}</div>
+      <p class="hint" id="su_note"></p>
+    </div>
+    <div class="card" id="su_rq"><h2>Role qualifications (RQ)</h2>
+      <p class="hint">RQ are different on every aircraft. The C-130 list is ready below; on another aircraft, add your own RQs later in Currency.</p>
+      <label class="chk"><input type="checkbox" id="su_rqOn" ${haveRq.size || hasC130() ? 'checked' : ''}> Use the C-130 RQ list</label>
+      <div id="su_rqL"></div>
+    </div>
+    <div class="btns"><button class="btn" type="submit">${first ? 'Save and start' : 'Save'}</button>${first ? '' : '<a class="btn ghost" href="#checks">Cancel</a>'}</div>
+  </form>`;
+  const role = () => $('#su_role').value;
+  const drawRq = () => {
+    const on = $('#su_rqOn').checked, prev = {}; $$('#su_rqL input[type=hidden]').forEach(i => prev[i.id] = i.value);
+    const keep = settings.crew_role; settings.crew_role = role(); const l = rqPreset(); settings.crew_role = keep;
+    $('#su_rq').hidden = !l.length;
+    $('#su_rqL').innerHTML = on ? `<p class="hint" style="margin:8px 0">Date done for each RQ you hold (leave empty if not qualified). 6-monthly: PARA, HE, CDS, SURV/MAROP, TAC NAV. Yearly: MPRT, TALO, HAHO/HALO, TAC FORM. Special: no expiry.</p>
+      <div class="rqgrid">${l.map((r, k) => { const id = 'su_rq' + k, v = prev[id] ?? (byName(r.name)?.done || ''); return `<div><label for="${id}Btn">${esc(r.name)} <small class="hint">${r.months ? r.months + ' mo' : 'special'}</small></label>${dateField(id, v)}</div>`; }).join('')}</div>` : '';
+  };
+  const sync = () => {
+    const ops = $('#su_ops').value, on = ['B', 'C', 'D'].includes(ops), inst = $('#su_inst').value;
+    $$('#su_inst option').forEach(o => { if (o.value) o.textContent = o.value + ' - ' + INST_T[role()]; });
+    $('#su_opsD').hidden = !on; $('#su_irD').hidden = !(on && role() === 'pilot'); $('#su_instD').hidden = !inst;
+    $('#su_note').textContent = ops === 'CONV' ? 'Under conversion: no cat or standard check dates yet. Come back here when you get your category.' : on ? 'Enter the due dates from your squadron board (e.g. the MB SSR). You can change the months valid later in Currency.' : '';
+  };
+  $('#su_ops').onchange = sync; $('#su_inst').onchange = sync;
+  $('#su_role').onchange = () => { sync(); drawRq(); };
+  $('#su_rqOn').onchange = drawRq;
+  $('#su_os').addEventListener('change', () => { if (!$('#su_ir').value && role() === 'pilot') setDateField('su_ir', $('#su_os').value); });
+  sync(); drawRq();
+  $('#suF').onsubmit = async e => {
+    e.preventDefault();
+    const ops = $('#su_ops').value, inst = $('#su_inst').value, v = id => $('#' + id).value;
+    if (!ops) return toast('Choose your category');
+    const on = ['B', 'C', 'D'].includes(ops);
+    if (on && (!v('su_oc') || !v('su_os'))) return toast('Enter the ops cat and ops std check due dates');
+    if (inst && (!v('su_ic') || !v('su_is'))) return toast('Enter the instructor cat and std check due dates');
+    const keepRole = settings.crew_role; settings.crew_role = role();
+    try {
+      const list = checksList().map(c => ({ ...c })), names = new Set(list.map(c => c.name));
+      defChecks().forEach(c => names.has(c.name) || list.push(c)); // e.g. MLG lowering, simulator
+      simSync(list);
+      const dates = { 'OPS CAT': v('su_oc'), 'OPS STD CHECK': v('su_os'), 'INSTRUMENT RATING': v('su_ir') || v('su_os'), 'INST CAT': v('su_ic'), 'INST STD CHECK': v('su_is') };
+      catItems(ops, inst).forEach(([name, applies, months]) => {
+        const k = list.findIndex(c => c.name === name);
+        if (!applies) { if (k >= 0) list.splice(k, 1); return; }
+        const c = k >= 0 ? list[k] : ck({ name, months, grp: 'cat' }); c.grp = 'cat';
+        if (dates[name] && dates[name] !== dueOf(c)) { c.due = dates[name]; if (!c.months) c.months = months; }
+        if (k < 0) list.push(c);
+      });
+      if ($('#su_rqOn').checked) rqPreset().forEach((r, k) => {
+        const d = v('su_rq' + k), c = list.find(x => x.name === r.name);
+        if (c) { if (d && d !== c.done) { c.done = d; c.due = ''; } c.grp = 'rq'; } else list.push({ ...r, done: d });
+      });
+      const ns = { ...settings, crew_role: role(), rank: v('su_rank').trim().toUpperCase(), short_name: v('su_short').trim().toUpperCase(), full_name: v('su_full').trim().toUpperCase(),
+        unit: v('su_unit').trim().toUpperCase(), base: v('su_base').trim().toUpperCase(), quals: { ...q, ops, inst, setup: 1 }, checks: list };
+      await store.saveSettings(ns); settings = ns; writeCache(); shell(); toast(first ? 'Profile saved ✓' : 'Saved'); location.hash = 'checks'; render();
+    } catch (err) { settings.crew_role = keepRole; toast('Failed: ' + errMsg(err)); }
+  };
+}
 function viewSettings(m) {
   const b = settings.bf || {};
   m.innerHTML = `<div class="head"><h1>Settings</h1></div>
@@ -1654,6 +1782,7 @@ function viewSettings(m) {
         <p class="hint" style="margin-top:-4px">The top bar shows your rank and short name, e.g. CAPT JERRY. Your full name goes on the printed logbook.</p>
         <div class="row"><div><label for="unit">Unit</label><input id="unit" value="${esc(settings.unit)}" placeholder="NO 20 SKN"></div>
           <div><label for="base">Base</label><input id="base" list="baseList" value="${esc(settings.base || '')}" placeholder="PANGKALAN UDARA SUBANG"><datalist id="baseList">${['SUBANG', 'KUANTAN', 'BUTTERWORTH', 'LABUAN', 'KUCHING', 'GONG KEDAK', 'ALOR SETAR', 'SENDAYAN', 'KOTA KINABALU'].map(b => `<option value="PANGKALAN UDARA ${b}">`).join('')}</datalist></div></div>
+        <div class="catline" style="margin:4px 0 12px"><span><small>CATEGORY</small><b>${esc(catLine() || 'Not set')}</b></span><a class="btn ghost" href="#setup">Category & checks</a></div>
         <h2 style="margin-top:8px">Totals brought forward</h2>
         <p class="hint">The B/F figures from your logbook page <b>before</b> the first flight in this app.</p>
         <div class="row" id="bfP" ${crewMode() ? 'hidden' : ''}>${BFK.map(([k, l]) => `<div><label for="bf_${k}">${l}</label><input id="bf_${k}" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(b[k]))}"></div>`).join('')}</div>

@@ -301,3 +301,8 @@ dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 .flbtn{font-size:11px;color:var(--blue2);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;white-space:nowrap}
 @media(max-width:700px){.flsil,.flsil .acimg{width:56px;height:56px}}
 @media(max-width:700px){.flrow>.flpic{grid-row:span 2;align-self:start}}
+/* category line, setup RQ grid */
+.catline{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:10px}
+.catline small{display:block;font-size:11px;color:var(--mut);letter-spacing:.06em}.catline b{font:600 18px/1.2 "Space Grotesk",sans-serif}
+.rqgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.chk{display:flex;align-items:center;gap:8px;margin:8px 0;font-weight:600}.chk input{width:18px;height:18px}
