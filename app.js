@@ -94,7 +94,6 @@ function guessType(tail, cur) {
   const n = t => flights.filter(f => f.ac_type === t && (f.tail || '').toUpperCase().startsWith(m[0].reg.toUpperCase())).length;
   return m.filter(a => a.reg.length === m[0].reg.length).sort((a, b) => n(b.type) - n(a.type))[0].type;
 }
-const SIL_KINDS = [['c130', 'C-130H Hercules'], ['c130x', 'C-130H-30 Hercules (stretched)'], ['pc7', 'Pilatus PC-7 Mk II'], ['kingair', 'Beechcraft King Air 350i'], ['jet', 'Jet transport (generic)'], ['fighter', 'Fighter (generic)'], ['heli', 'Helicopter (generic)']];
 const padTail = t => String(t || '').trim().toUpperCase().replace(/^(.*\D)(\d)$/, '$10$2'); // M101-1 -> M101-01
 /* Top-view planforms drawn to each aircraft's real proportions (span, length, engine and tail positions), nose up.
    About 2.8 units per metre for the C-130 (span 40.4 m), 11 for the PC-7 Mk II (10.2 m), 6.35 for the King Air 350i (17.65 m). */
@@ -107,6 +106,94 @@ function smooth(pts) { // closed Catmull-Rom curve through the points
   return d + ' Z';
 }
 const PR = (x, y, r, sp = 1.3) => `<circle cx="${x}" cy="${y + .6}" r="${sp}"/><g transform="translate(${x} ${y})"><rect class="pr" x="${-r}" y="-.7" width="${2 * r}" height="1.4" rx=".7"/></g>`;
+// More top-view planforms, nose up, each scaled so its larger dimension (span or length) fills about 112 units.
+const HEL = o => { // helicopter: rotor disc, fuselage, tail boom, tail rotor or fenestron
+  const { R, yN, hy, yT, bw, yC, tw = 1.8, n, tr = 0, fen, st = 10, sp = 0, eg } = o;
+  const fus = mir(eg ? [[0, yN], [bw * .6, yN + 2], [bw * .92, yN + 8], [bw, yN + 18], [bw * .9, yC - 4], [bw * .5, yC], [tw, yC + 4], [tw, yT - 2], [0, yT]]
+    : [[0, yN], [bw * .55, yN + 1.2], [bw * .85, yN + 4.5], [bw, yN + 11], [bw, yC], [bw * .72, yC + 6], [tw + .6, yC + 13], [tw, yT - 6], [tw * .8, yT - 1], [0, yT]]);
+  const bl = Array.from({ length: n }, (_, i) => `<rect x="-1.15" y="${-R}" width="2.3" height="${R}" rx="1.1" transform="rotate(${(360 / n) * i + 18} 0 0)"/>`).join('');
+  return `<circle class="disc" cx="0" cy="${hy}" r="${R}"/>` + (sp ? `<rect x="${-sp}" y="${hy - 3}" width="${2 * sp}" height="14" rx="5"/>` : '')
+    + `<rect x="${-st}" y="${yT - 11}" width="${2 * st}" height="3.4" rx="1.4"/><path d="${smooth(fus)}"/>`
+    + (fen ? `<ellipse class="dk" cx="0" cy="${yT - 4}" rx="2.2" ry="5"/>` : `<rect class="dk" x="${tw + .4}" y="${yT - 6 - tr}" width="1.3" height="${2 * tr}" rx=".6"/>`)
+    + `<path class="gl" d="M${-bw * .7} ${yN + 6} Q0 ${yN + .5} ${bw * .7} ${yN + 6} L${bw * .8} ${yN + 10} Q0 ${yN + 6} ${-bw * .8} ${yN + 10} Z"/>`
+    + `<g class="rot" transform="translate(0 ${hy})">${bl}<circle class="dk" r="3"/></g>`;
+};
+const SILS = {
+  // CASA CN-235: span 25.8 m, length 21.4 m, high wing, twin CT7 turboprops, upswept tail.
+  cn235: () => { const fus = mir([[0, -46.5], [3, -46], [5, -44], [6, -40.5], [6.3, -36], [6.3, 8], [6, 16], [4.8, 26], [3, 36], [1.6, 42], [0, 45]]);
+    const wing = mir([[0, -15], [20, -14.3], [56, -11.5], [56, -7], [54, -6.2], [20, -2.5], [0, -2.5]]), stab = mir([[0, 34], [8, 35], [24, 38.5], [24, 42], [22, 43], [0, 44]]);
+    return `<path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.7" y="24" width="1.4" height="21" rx=".7"/><path class="gl" d="M-4.4 -41 Q0 -43.4 4.4 -41 L4.9 -38.6 Q0 -40.6 -4.9 -38.6 Z"/><path d="${poly(wing)}"/>`
+      + [17, -17].map(x => `<rect x="${x - 2.7}" y="-24" width="5.4" height="26" rx="2.7"/>` + PR(x, -25, 7.3, 1.5)).join(''); },
+  // Airbus A400M: span 42.4 m, length 45.1 m, swept high wing, four 8-blade props, T-tail.
+  a400m: () => { const fus = mir([[0, -56], [3.4, -55], [5.6, -52], [6.8, -47], [7, -40], [7, 18], [6.6, 30], [5, 40], [3, 48], [1.8, 52], [0, 55]]);
+    const wing = mir([[0, -14], [30, -7], [52.6, -2.5], [52.6, 1.5], [50, 2.5], [30, 4.5], [0, 6]]), stab = mir([[0, 45], [10, 45.5], [24.4, 51], [24.4, 54], [10, 54.5], [0, 55]]);
+    return `<path d="${smooth(fus)}"/><rect class="dk" x="-.7" y="30" width="1.4" height="25" rx=".7"/><path class="gl" d="M-5 -49.5 Q0 -52.4 5 -49.5 L5.6 -47 Q0 -49.4 -5.6 -47 Z"/><path d="${poly(wing)}"/>`
+      + [[19.6, -21], [36, -17.5]].flatMap(([x, y]) => [[x, y], [-x, y]]).map(([x, y]) => `<rect x="${x - 2.3}" y="${y + 1}" width="4.6" height="18" rx="2.3"/>` + PR(x, y, 6.6, 1.4)).join('') + `<path d="${poly(stab)}"/>`; },
+  // Boeing 737 / BBJ, Airbus A319: span 35.8 m, length 33.6 m, swept low wing, engines under the wing.
+  b737: () => { const fus = mir([[0, -52.5], [3, -51], [4.8, -48], [5.8, -43], [5.9, -36], [5.9, 24], [5.2, 34], [3.6, 44], [2, 50], [0, 52.5]]);
+    const wing = mir([[0, -12], [6, -12], [54, 12], [56, 12.6], [56, 15.6], [50, 15.6], [18, 6], [6, 7], [0, 7]]), stab = mir([[0, 36], [5, 36], [22, 46.5], [22, 49.5], [5, 49.5], [0, 51]]);
+    return `<path d="${poly(wing)}"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.6" y="34" width="1.2" height="18" rx=".6"/><path class="gl" d="M-4 -47 Q0 -49.4 4 -47 L4.6 -45 Q0 -47 -4.6 -45 Z"/>`
+      + [15.5, -15.5].map(x => `<rect x="${x - 3}" y="-17" width="6" height="13" rx="3"/>`).join(''); },
+  // Business jet (Global Express, Falcon 900): span 28.7 m, length 30.3 m, rear engines, T-tail.
+  bizjet: () => { const fus = mir([[0, -56], [2.5, -54], [4, -50], [5, -44], [5.2, -36], [5.2, 20], [4.6, 32], [3.4, 44], [2, 52], [0, 55]]);
+    const wing = mir([[0, -8], [6, -8], [53, 22], [53, 25], [46, 26], [6, 14], [0, 14]]), stab = mir([[0, 44], [6, 44], [22, 52], [22, 55], [6, 55], [0, 55.5]]);
+    return `<path d="${poly(wing)}"/><path d="${smooth(fus)}"/><rect x="5" y="30" width="4" height="3" /><rect x="-9" y="30" width="4" height="3"/><rect x="8" y="25" width="6.4" height="16" rx="3.2"/><rect x="-14.4" y="25" width="6.4" height="16" rx="3.2"/>
+      <rect class="dk" x="-.6" y="36" width="1.2" height="19" rx=".6"/><path class="gl" d="M-3.6 -50 Q0 -52.4 3.6 -50 L4.2 -48 Q0 -50 -4.2 -48 Z"/><path d="${poly(stab)}"/>`; },
+  // Aermacchi MB-339CM: span 11.2 m over the tip tanks, length 11.0 m, straight wing, tandem canopy.
+  mb339: () => { const fus = mir([[0, -55], [2, -53], [3.6, -48], [4.6, -40], [5.5, -28], [6.5, -14], [6.5, 4], [6, 18], [4.8, 32], [3.2, 44], [2, 52], [0, 54]]);
+    const wing = mir([[0, -6], [52, 0], [52, 8], [0, 14]]), stab = mir([[0, 40], [20.6, 44], [20.6, 49], [0, 51]]), can = mir([[0, -42], [2.4, -39], [3.2, -31], [3.2, -20], [2.4, -15], [0, -13]]);
+    return `<path d="${poly(wing)}"/><ellipse cx="52.5" cy="3" rx="3.2" ry="14"/><ellipse cx="-52.5" cy="3" rx="3.2" ry="14"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.6" y="32" width="1.2" height="21" rx=".6"/><path class="gl" d="${smooth(can)}"/>`; },
+  // BAE Hawk 108/208: span 9.4 m, length 11.4 m, swept low wing, side intakes, tandem canopy.
+  hawk: () => { const fus = mir([[0, -56], [2, -54], [3.4, -49], [4.4, -42], [5.2, -32], [7.8, -24], [8.6, -14], [8.6, 6], [8, 18], [6.5, 30], [4.5, 42], [3, 50], [0, 54]]);
+    const wing = mir([[0, -8], [8, -8], [46, 13], [46, 18], [40, 19], [8, 20], [0, 20]]), stab = mir([[0, 36], [5, 36], [21.5, 44], [21.5, 48], [5, 50], [0, 50]]), can = mir([[0, -44], [2, -41], [2.9, -34], [2.9, -24], [2, -19], [0, -17]]);
+    return `<path d="${poly(wing)}"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.6" y="30" width="1.2" height="24" rx=".6"/><path class="gl" d="${smooth(can)}"/>`; },
+  // KAI FA-50M: span 9.45 m with wingtip rails, length 13.1 m, LEX, single fin.
+  fa50: () => { const fus = mir([[0, -56], [1.6, -52], [3, -45], [4, -36], [4.6, -28], [6, -20], [7.4, -10], [7.6, 10], [7.2, 30], [6.2, 44], [4.6, 52], [0, 54]]);
+    const lex = mir([[0, -26], [4.5, -24], [9, -6], [0, -6]]), wing = mir([[0, -8], [9, -8], [36, 14], [36, 19], [30, 20], [9, 22], [0, 22]]), stab = mir([[0, 38], [6, 38], [19, 46], [19, 50.5], [6, 52], [0, 52]]);
+    return `<path d="${poly(wing)}"/><rect x="36" y="6" width="3.2" height="17" rx="1.6"/><rect x="-39.2" y="6" width="3.2" height="17" rx="1.6"/><path d="${poly(stab)}"/><path d="${poly(lex)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.7" y="24" width="1.4" height="30" rx=".7"/><ellipse class="gl" cx="0" cy="-31" rx="2.8" ry="9"/>`; },
+  // Boeing F/A-18D Hornet: span 12.3 m, length 17.1 m, long LEX, twin canted fins, two-seat canopy.
+  f18: () => { const fus = mir([[0, -56], [1.6, -52], [3, -45], [4, -36], [4.8, -26], [6.5, -14], [8, -2], [8.5, 20], [8, 40], [6.5, 50], [4, 53], [0, 54]]);
+    const lex = mir([[0, -34], [3.5, -32], [9, -10], [10, -2], [0, -2]]), wing = mir([[0, -4], [9, -4], [40, 12], [40, 17], [28, 20], [9, 24], [0, 24]]), stab = mir([[0, 36], [8, 36], [21.6, 45], [21.6, 50], [8, 52], [0, 52]]);
+    return `<path d="${poly(wing)}"/><rect x="39.6" y="0" width="2.4" height="20" rx="1.2"/><rect x="-42" y="0" width="2.4" height="20" rx="1.2"/><path d="${poly(stab)}"/><path d="${poly(lex)}"/><path d="${smooth(fus)}"/>
+      <rect class="dk" x="5.6" y="20" width="1.8" height="22" rx=".9" transform="rotate(-6 6.5 31)"/><rect class="dk" x="-7.4" y="20" width="1.8" height="22" rx=".9" transform="rotate(6 -6.5 31)"/><ellipse class="gl" cx="0" cy="-36" rx="2.8" ry="9.5"/>`; },
+  // Sukhoi Su-30MKM: span 14.7 m, length 21.9 m, canards, wide-set engines, twin fins, central tail sting.
+  su30: () => { const fus = mir([[0, -56], [1.5, -52], [2.8, -46], [3.8, -38], [4.4, -30], [5, -22], [8, -14], [11, -4], [12, 10], [12, 30], [11, 44], [9, 50], [4, 51], [2.4, 54], [0, 56]]);
+    const wing = mir([[0, -24], [5, -22], [13, -8], [37.5, 18], [37.5, 24], [30, 24], [12, 26], [0, 26]]), stab = mir([[0, 34], [25, 45], [25, 50], [0, 48]]), can = mir([[0, -29], [16, -22], [16, -19.5], [0, -21]]);
+    return `<path d="${poly(wing)}"/><rect x="37" y="10" width="2.6" height="16" rx="1.3"/><rect x="-39.6" y="10" width="2.6" height="16" rx="1.3"/><path d="${poly(can)}"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/>
+      <rect class="dk" x="7.2" y="26" width="1.6" height="24" rx=".8"/><rect class="dk" x="-8.8" y="26" width="1.6" height="24" rx=".8"/><ellipse class="gl" cx="0" cy="-35" rx="2.6" ry="8.5"/>`; },
+  // Mikoyan MiG-29N (retired): span 11.4 m, length 17.3 m, large LERX, twin fins.
+  mig29: () => { const fus = mir([[0, -56], [1.6, -50], [3, -42], [3.8, -34], [5, -26], [9, -18], [11, -8], [11.5, 10], [11.5, 30], [10.5, 44], [8, 50], [4, 52], [0, 53]]);
+    const wing = mir([[0, -30], [5, -28], [12, -6], [36.7, 16], [36.7, 22], [12, 26], [0, 26]]), stab = mir([[0, 34], [24, 44], [24, 49], [0, 48]]);
+    return `<path d="${poly(wing)}"/><path d="${poly(stab)}"/><path d="${smooth(fus)}"/><rect class="dk" x="6.6" y="24" width="1.6" height="24" rx=".8"/><rect class="dk" x="-8.2" y="24" width="1.6" height="24" rx=".8"/><ellipse class="gl" cx="0" cy="-37" rx="2.6" ry="7"/>`; },
+  // Northrop F-5E Tiger II (retired): span 8.1 m, length 14.5 m, long pointed nose, wingtip missiles.
+  f5: () => { const fus = mir([[0, -56], [1.2, -50], [2.4, -42], [3.4, -32], [4.2, -22], [6.5, -14], [7, -4], [7, 22], [6.5, 38], [5.5, 48], [4, 54], [0, 55]]);
+    const lex = mir([[0, -20], [4, -18], [8, -2], [0, -2]]), wing = mir([[0, -2], [7, -2], [30, 10], [30, 14], [7, 20], [0, 20]]), stab = mir([[0, 40], [17, 47], [17, 51], [0, 50]]);
+    return `<path d="${poly(wing)}"/><rect x="29.6" y="-3" width="2.6" height="22" rx="1.3"/><rect x="-32.2" y="-3" width="2.6" height="22" rx="1.3"/><path d="${poly(stab)}"/><path d="${poly(lex)}"/><path d="${smooth(fus)}"/><rect class="dk" x="-.7" y="30" width="1.4" height="24" rx=".7"/><ellipse class="gl" cx="0" cy="-29" rx="2.4" ry="7"/>`; },
+  // Helicopters: rotor diameter and overall length set the scale.
+  h225: () => HEL({ R: 46.5, yN: -44, hy: -9, yT: 52, bw: 6, yC: 12, n: 5, tr: 9, st: 10, sp: 9.8 }),       // H225M / EC725 Caracal: rotor 16.2 m, length 19.5 m
+  aw139: () => HEL({ R: 46.4, yN: -48, hy: -8, yT: 44.5, bw: 7.5, yC: 10, n: 5, tr: 9, st: 10, sp: 10 }),   // AW139: rotor 13.8 m, length 16.7 m
+  s70: () => HEL({ R: 46.4, yN: -46, hy: -8, yT: 40.5, bw: 6.7, yC: 10, n: 4, tr: 9.5, st: 12.5 }),       // S-70A / UH-60 Black Hawk: rotor 16.4 m, length 19.8 m
+  s61: () => HEL({ R: 47.7, yN: -44, hy: -6, yT: 40, bw: 6, yC: 18, n: 5, tr: 8, st: 8, sp: 11 }),           // S-61A-4 Nuri (retired): rotor 18.9 m, length 22.2 m
+  lynx: () => HEL({ R: 47, yN: -46, hy: -9, yT: 42.6, bw: 7.4, yC: 8, n: 4, tr: 8, st: 8 }),             // Super Lynx 300 / AW159 Wildcat: rotor 12.8 m, length 15.2 m
+  a109: () => HEL({ R: 47.3, yN: -50, hy: -9, yT: 48.5, bw: 6.9, yC: 8, n: 4, tr: 8.7, st: 12 }),         // AW109 / A109: rotor 11 m, length 13 m
+  as555: () => HEL({ R: 46.2, yN: -48, hy: -10, yT: 46.5, bw: 7.8, yC: 6, n: 3, tr: 8, st: 12 }),         // AS555 Fennec: rotor 10.7 m, length 12.9 m
+  ec120: () => HEL({ R: 48.6, yN: -46, hy: -12, yT: 47, bw: 7.3, yC: 4, n: 3, fen: 1, st: 10, tw: 2.2 }), // EC120 Colibri: rotor 10 m, length 11.5 m, fenestron
+  md530: () => HEL({ R: 49.6, yN: -40, hy: -12, yT: 47, bw: 8.3, yC: 4, n: 5, tr: 8.3, st: 9, tw: 1.4, eg: 1 }), // MD 530G: rotor 8.3 m, length 9.4 m
+};
+const SIL_GROUPS = [
+  ['Transport', [['c130', 'C-130H Hercules'], ['c130x', 'C-130H-30 Hercules (stretched)'], ['a400m', 'Airbus A400M Atlas'], ['cn235', 'CASA CN-235'], ['kingair', 'Beechcraft King Air 350i'], ['b737', 'Boeing 737 / BBJ, Airbus A319'], ['bizjet', 'Business jet (Global Express, Falcon 900)']]],
+  ['Fighter & trainer', [['su30', 'Sukhoi Su-30MKM'], ['f18', 'Boeing F/A-18D Hornet'], ['fa50', 'KAI FA-50M'], ['hawk', 'BAE Hawk 108/208'], ['mb339', 'Aermacchi MB-339CM'], ['pc7', 'Pilatus PC-7 Mk II'], ['mig29', 'MiG-29N Fulcrum'], ['f5', 'Northrop F-5E Tiger II']]],
+  ['Helicopter', [['h225', 'H225M / EC725 Caracal'], ['aw139', 'AgustaWestland AW139'], ['s70', 'Sikorsky S-70A Black Hawk'], ['s61', 'Sikorsky S-61 Nuri'], ['lynx', 'Super Lynx 300 / AW159 Wildcat'], ['a109', 'AW109 / A109'], ['as555', 'AS555 Fennec'], ['ec120', 'EC120 Colibri'], ['md530', 'MD 530G']]],
+  ['Generic', [['jet', 'Jet transport (generic)'], ['fighter', 'Fighter (generic)'], ['heli', 'Helicopter (generic)']]],
+];
+const SIL_KINDS = SIL_GROUPS.flatMap(g => g[1]);
+// A silhouette for a typed aircraft type, e.g. "SU-30MKM" -> su30. null when nothing matches.
+const SIL_GUESS = [[/C-?130.*-?30|C130H?30|C-?130.*STRETCH/, 'c130x'], [/C-?130|HERC/, 'c130'], [/A400|ATLAS/, 'a400m'], [/CN-?235/, 'cn235'], [/KING ?AIR|B200|B350|BE20|BE35/, 'kingair'],
+  [/737|BBJ|A3[12]\d|AIRBUS/, 'b737'], [/GLOBAL|FALCON|GULF|LEARJET|CHALLENGER|BIZ/, 'bizjet'], [/SU-?30|SUKHOI|FLANKER/, 'su30'], [/F\/?A-?18|HORNET/, 'f18'], [/FA-?50|T-?50|GOLDEN EAGLE/, 'fa50'],
+  [/HAWK/, 'hawk'], [/MB-?339|AERMACCHI/, 'mb339'], [/PC-?7|PILATUS/, 'pc7'], [/MIG-?29|FULCRUM/, 'mig29'], [/F-?5|TIGER/, 'f5'], [/H225|EC-?725|CARACAL/, 'h225'], [/AW-?139/, 'aw139'],
+  [/S-?70|UH-?60|BLACK ?HAWK/, 's70'], [/S-?61|NURI|SEA ?KING/, 's61'], [/LYNX|WILDCAT|AW-?159/, 'lynx'], [/A-?109|AW-?109/, 'a109'], [/AS-?555|AS-?355|FENNEC|ECUREUIL|AS-?350/, 'as555'],
+  [/EC-?120|COLIBRI|EC-?130|H130/, 'ec120'], [/MD-?5[03]0|MD-?500/, 'md530'], [/HELI|ALOUETTE|BELL|MI-?17/, 'heli'], [/F-?16|F-?15|F-?35|RAFALE|GRIPEN|TYPHOON|FIGHTER/, 'fighter']];
+const guessSil = t => (SIL_GUESS.find(([re]) => re.test(String(t || '').toUpperCase())) || [])[1] || null;
 function silSvg(kind, label = '') {
   let g = '';
   if (kind === 'c130' || kind === 'c130x') {
@@ -134,6 +221,8 @@ function silSvg(kind, label = '') {
       <path class="gl" d="M-4.2 -35 Q0 -37.4 4.2 -35 L4.8 -32.4 Q0 -34.4 -4.8 -32.4 Z"/>` + [16.5, -16.5].map(x => `<rect x="${x - 2.6}" y="-23.5" width="5.2" height="36" rx="2.6"/>` + PR(x, -24.6, 8.5, 1.5)).join('') + `<path d="${poly(stab)}"/>`;
   } else if (kind === 'jet') {
     g = `<path d="${poly(mir([[0, 6], [54, 24], [54, 28.5], [6, 19]]))}"/><path d="${poly(mir([[0, 40], [20, 49], [20, 52], [3, 48]]))}"/><path d="${smooth(mir([[0, -52], [3.4, -49.5], [5.4, -44], [5.8, -32], [5.8, 20], [4.6, 34], [2.4, 46], [0, 52]]))}"/><rect x="${-22.5}" y="8" width="5" height="14" rx="2.5"/><rect x="17.5" y="8" width="5" height="14" rx="2.5"/><path class="gl" d="M-3.8 -44 Q0 -46.4 3.8 -44 L4.2 -41.6 Q0 -43.6 -4.2 -41.6 Z"/>`;
+  } else if (SILS[kind]) {
+    g = SILS[kind]();
   } else if (kind === 'fighter') {
     g = `<path d="M0 -55 C4 -45 5 -30 6 -14 L40 22 L40 30 L8 26 L8 34 L20 46 L20 50 L3 48 L0 52 L-3 48 L-20 50 L-20 46 L-8 34 L-8 26 L-40 30 L-40 22 L-6 -14 C-5 -30 -4 -45 0 -55 Z"/><ellipse class="gl" cx="0" cy="-30" rx="3" ry="8"/>`;
   } else {
@@ -142,15 +231,17 @@ function silSvg(kind, label = '') {
   }
   return `<svg class="sil" viewBox="-60 -60 120 120" role="img" aria-label="${esc(label)}">${g}</svg>`;
 }
+// The user's own photo of the aircraft when there is one, else its silhouette.
+const acPic = (a, label = '') => a?.photo ? `<img class="acimg" src="${a.photo}" alt="${esc(label)}">` : silSvg(a?.sil || 'c130', label);
 // Aircraft flown, most recent first: hours, sorties and the years flown.
 function typeHistory(list) {
   const by = {}; list.forEach(f => { const t = f.ac_type || ''; if (!t) return; const o = by[t] || (by[t] = { type: t, h: 0, n: 0, first: f.date, last: f.date }); o.h += tot(f); o.n++; if (f.date < o.first) o.first = f.date; if (f.date > o.last) o.last = f.date; });
-  return Object.values(by).map(o => ({ ...o, sil: fleetOf(o.type)?.sil || 'c130' })).sort((a, b) => b.last.localeCompare(a.last));
+  return Object.values(by).map(o => ({ ...o, sil: fleetOf(o.type)?.sil || guessSil(o.type) || 'c130', photo: fleetOf(o.type)?.photo || null })).sort((a, b) => b.last.localeCompare(a.last));
 }
 const yrs = r => r.first.slice(0, 4) === r.last.slice(0, 4) ? r.first.slice(0, 4) : r.first.slice(0, 4) + '–' + r.last.slice(0, 4);
 function historyList(rows) {
   if (!rows.length) return '<div class="empty">No flights yet.</div>';
-  return '<ul class="list achist">' + rows.map(r => `<li><span class="mini">${silSvg(r.sil, r.type)}</span><span class="grow"><b>${esc(r.type)}</b><br><small>${yrs(r)} · ${r.n} sortie${r.n === 1 ? '' : 's'}</small></span><b class="num">${h1(r.h)}<small> hrs</small></b></li>`).join('') + '</ul>';
+  return '<ul class="list achist">' + rows.map(r => `<li><span class="mini">${acPic(r, r.type)}</span><span class="grow"><b>${esc(r.type)}</b><br><small>${yrs(r)} · ${r.n} sortie${r.n === 1 ? '' : 's'}</small></span><b class="num">${h1(r.h)}<small> hrs</small></b></li>`).join('') + '</ul>';
 }
 
 /* ================= date picker =================
@@ -335,6 +426,18 @@ function openDrawer() {
 const CREW = { pilot: 'Pilot', navigator: 'Navigator', fe: 'Flight Engineer', lm: 'Loadmaster', steward: 'Air Stewardess / Steward' };
 const crewRole = () => CREW[settings.crew_role] ? settings.crew_role : 'pilot';
 const crewReady = r => r === 'pilot'; // other layouts are added when their logbook pages are supplied
+async function loadAcPhoto(file) { // longest side 640 px, as taken (not cropped): shown filling its frame
+  const { src, w, h, done } = await readImage(file), k = Math.min(1, 640 / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); done();
+  return c.toDataURL('image/jpeg', .78);
+}
+async function readImage(file) {
+  if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Choose a photo');
+  let src, url;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) { url = URL.createObjectURL(file); src = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This photo format cannot be read. Try a JPEG or PNG, or a screenshot of it.')); i.src = url; }); }
+  return { src, w: src.width || src.naturalWidth, h: src.height || src.naturalHeight, done: () => url && URL.revokeObjectURL(url) };
+}
 async function loadPhoto(file) {
   if (!file || !/^image\//.test(file.type || 'image/')) throw new Error('Choose a photo');
   let src, url;
@@ -506,7 +609,7 @@ function curAircraft(all) {
   const hist = typeHistory(all); if (!hist.length) return '';
   const c = hist[0], since = c.first.split('-');
   return `<div class="card"><div class="curac">
-      <button type="button" class="curpic" data-type="${esc(c.type)}" aria-label="Log a flight on the ${esc(c.type)}">${silSvg(c.sil, c.type)}</button>
+      <button type="button" class="curpic" data-type="${esc(c.type)}" aria-label="Log a flight on the ${esc(c.type)}">${acPic(c, c.type)}</button>
       <div><span class="hint">Current aircraft</span><h2 style="margin:2px 0 4px">${esc(c.type)}</h2>
         <p style="margin:0 0 10px"><b class="num">${h1(c.h)}</b> hrs on type · since ${MON[+since[1] - 1]} ${since[0]}</p>
         <button type="button" class="btn" data-type="${esc(c.type)}">Log a flight on it</button></div></div>
@@ -608,7 +711,7 @@ function viewAdd(m) {
   const pickType = (t, fromTail) => {
     $('#ac_type').value = t;
     const a = fleetOf(t), tl = $('#tail'), pic = $('#acPic');
-    if (shown !== t) { pic.innerHTML = silSvg(a?.sil || 'c130', t); shown = t; }
+    if (shown !== t) { pic.innerHTML = acPic(a || { sil: guessSil(t) || 'c130' }, t); shown = t; }
     if (!fromTail && a?.reg && !tl.value.toUpperCase().startsWith(a.reg.toUpperCase())) tl.value = a.reg;
     tl.placeholder = (a?.reg || '') + ((a?.nums || '').match(/\d+/)?.[0] || '01');
     $('#tails').innerHTML = tailsOf(t).map(x => `<button type="button" class="chip" data-tail="${esc(x)}">${esc(x)}</button>`).join('');
@@ -1448,29 +1551,40 @@ function viewSettings(m) {
       <div class="btns" style="margin-top:12px"><button class="btn ghost" type="button" id="flAdd">+ Add aircraft</button><button class="btn" type="button" id="flSave">Save aircraft</button><button class="btn ghost" type="button" id="flReset">Use default list</button></div>
     </div>
   </div>`;
-  let fl = fleet().map(a => ({ ...a }));
+  let fl = fleet().map(a => ({ ...a, silSet: true }));
   const drawFleet = () => { $('#flEd').innerHTML = fl.map((a, i) => `<div class="flrow" data-i="${i}">
-      <div class="flsil">${silSvg(a.sil, a.type)}</div>
+      <div class="flpic"><label class="flsil" for="flp${i}" title="Add your own photo">${acPic(a, a.type)}</label><input type="file" accept="image/*" id="flp${i}" data-photo hidden>
+        <label class="flbtn" for="flp${i}">${a.photo ? 'Change photo' : '+ Photo'}</label>${a.photo ? `<button type="button" class="flbtn" data-rmp="${i}">Use silhouette</button>` : ''}</div>
       <div><label for="flt${i}">Type</label><input id="flt${i}" data-k="type" value="${esc(a.type)}" placeholder="PC-7 MK II" autocapitalize="characters"></div>
       <div><label for="flr${i}">Reg. prefix</label><input id="flr${i}" data-k="reg" value="${esc(a.reg)}" placeholder="M50-" autocapitalize="characters"></div>
       <div><label for="fln${i}">Numbers</label><input id="fln${i}" data-k="nums" value="${esc(a.nums || '')}" placeholder="ALL" inputmode="numeric"></div>
-      <div><label for="fls${i}">Silhouette</label><select id="fls${i}" data-k="sil">${SIL_KINDS.map(([k, l]) => `<option value="${k}" ${a.sil === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div><label for="fls${i}">Silhouette</label><select id="fls${i}" data-k="sil">${SIL_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map(([k, l]) => `<option value="${k}" ${a.sil === k ? 'selected' : ''}>${l}</option>`).join('')}</optgroup>`).join('')}</select></div>
       <button type="button" class="chip" data-del="${i}" aria-label="Remove ${esc(a.type)}">✕</button></div>`).join('') || '<div class="empty">No aircraft. Add one.</div>'; };
   drawFleet();
   $('#flEd').oninput = e => { const r = e.target.closest('[data-i]'), k = e.target.dataset.k; if (!r || !k) return; const a = fl[+r.dataset.i];
-    if (k === 'sil') { a.sil = e.target.value; $('.flsil', r).innerHTML = silSvg(a.sil, a.type); } else a[k] = e.target.value.toUpperCase(); };
+    if (k === 'sil') { a.sil = e.target.value; a.silSet = true; $('.flsil', r).innerHTML = acPic(a, a.type); return; }
+    a[k] = e.target.value.toUpperCase();
+    if (k === 'type' && !a.silSet) { const g = guessSil(a[k]); if (g && g !== a.sil) { a.sil = g; $('[data-k="sil"]', r).value = g; $('.flsil', r).innerHTML = acPic(a, a.type); } } };
+  $('#flEd').onchange = async e => {
+    if (!e.target.matches('[data-photo]')) return; const a = fl[+e.target.closest('[data-i]').dataset.i], file = e.target.files[0]; if (!file) return;
+    try { a.photo = await loadAcPhoto(file); drawFleet(); await saveFleet('Photo saved'); } catch (err) { toast(errMsg(err)); }
+  };
   $('#flEd').onclick = e => {
     const r = e.target.closest('[data-i]'); if (!r) return; const i = +r.dataset.i;
     if (e.target.closest('[data-del]')) { fl.splice(i, 1); drawFleet(); }
+    if (e.target.closest('[data-rmp]')) { delete fl[i].photo; drawFleet(); saveFleet('Silhouette back'); }
   };
-  $('#flAdd').onclick = () => { fl.push({ type: '', reg: '', sil: 'pc7' }); drawFleet(); $(`#flt${fl.length - 1}`).focus(); };
+  $('#flAdd').onclick = () => { fl.push({ type: '', reg: '', sil: 'jet' }); drawFleet(); $(`#flt${fl.length - 1}`).focus(); };
   $('#flReset').onclick = () => { fl = DEF_FLEET.map(a => ({ ...a })); drawFleet(); toast('Default list loaded. Tap Save aircraft to keep it.'); };
-  $('#flSave').onclick = async () => {
-    const clean = fl.map(a => ({ type: a.type.trim().toUpperCase(), reg: a.reg.trim().toUpperCase(), nums: (a.nums || '').replace(/[^\d,\-\s]/g, '').trim(), sil: a.sil })).filter(a => a.type);
-    if (!clean.length) return toast('Add at least one aircraft');
-    if (new Set(clean.map(a => a.type)).size !== clean.length) return toast('Two aircraft have the same type name');
+  const saveFleet = async (msg = 'Aircraft saved') => {
+    const clean = fl.map(a => ({ type: a.type.trim().toUpperCase(), reg: a.reg.trim().toUpperCase(), nums: (a.nums || '').replace(/[^\d,\-\s]/g, '').trim(), sil: a.sil, ...(a.photo ? { photo: a.photo } : {}) })).filter(a => a.type);
+    if (!clean.length) { toast('Add at least one aircraft'); return false; }
+    if (new Set(clean.map(a => a.type)).size !== clean.length) { toast('Two aircraft have the same type name'); return false; }
     const ns = { ...settings, fleet: clean };
-    try { await store.saveSettings(ns); settings = ns; fl = clean.map(a => ({ ...a })); writeCache(); drawFleet(); toast('Aircraft saved'); } catch (err) { return toast('Failed: ' + errMsg(err)); }
+    try { await store.saveSettings(ns); settings = ns; fl = clean.map(a => ({ ...a, silSet: true })); writeCache(); drawFleet(); toast(msg); return true; } catch (err) { toast('Failed: ' + errMsg(err)); return false; }
+  };
+  $('#flSave').onclick = async () => {
+    if (!await saveFleet()) return;
     // flights already logged under the wrong type for their aircraft no.
     const wrong = flights.filter(f => f.tail && numIn(fleetOf(guessType(f.tail, f.ac_type)) || {}, f.tail.toUpperCase()) && guessType(f.tail, f.ac_type) !== f.ac_type);
     if (wrong.length && confirm(`${wrong.length} logged flight${wrong.length > 1 ? 's have' : ' has'} an aircraft no. that belongs to another type (e.g. ${wrong[0].tail} logged as ${wrong[0].ac_type}). Correct ${wrong.length > 1 ? 'them' : 'it'} now?`)) {
