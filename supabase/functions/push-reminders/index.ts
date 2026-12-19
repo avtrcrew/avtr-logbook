@@ -89,13 +89,20 @@ Deno.serve(async (req) => {
     if (action === "run") {
       if (!cfg.cron_token || req.headers.get("x-cron-token") !== cfg.cron_token) return json({ error: "Not allowed." }, 403);
       const today = todayMY();
-      const { data: rows } = await admin.from("settings").select("user_id, checks").not("checks", "is", null);
+      const { data: rows } = await admin.from("settings").select("user_id, checks, quals");
       const { data: subUsers } = await admin.from("push_subs").select("user_id");
       const withPhones = new Set((subUsers || []).map((x: any) => x.user_id));
       let total = 0;
       for (const r of rows || []) {
-        if (!withPhones.has(r.user_id) || !Array.isArray(r.checks)) continue;
-        const due = r.checks.map((c: any) => reminderFor(c, today)).filter(Boolean) as any[];
+        if (!withPhones.has(r.user_id)) continue;
+        const list = Array.isArray(r.checks) ? [...r.checks] : [];
+        // flying currency: fly at least every 28 days (CAT B) or 21 days (CAT C / D); reminder 7 days before
+        const lim = ({ B: 28, C: 21, D: 21 } as Record<string, number>)[r.quals?.ops] || 0;
+        if (lim) {
+          const { data: lf } = await admin.from("flights").select("date").eq("user_id", r.user_id).order("date", { ascending: false }).limit(1);
+          if (lf?.[0]?.date) { const t = P(lf[0].date); t.setUTCDate(t.getUTCDate() + lim); list.push({ name: "FLYING CURRENCY", due: ymd(t), rn: 7, ru: "d" }); }
+        }
+        const due = list.map((c: any) => reminderFor(c, today)).filter(Boolean) as any[];
         if (!due.length) continue;
         const { data: sent } = await admin.from("push_log").select("k").eq("user_id", r.user_id).in("k", due.map((d) => d.k));
         const done = new Set((sent || []).map((x: any) => x.k));

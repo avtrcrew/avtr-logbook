@@ -26,9 +26,10 @@ Deno.serve(async (req) => {
   const { data: w } = await admin.from("widget_tokens").select("user_id").eq("token", t).maybeSingle();
   if (!w) return json({ error: "This widget key was reset. Copy the new script from the app (Menu → Widget)." }, 401);
   const today = ymd(new Date(Date.now() + 8 * 3600e3)), yearAgo = ymd(addMonths(today, -12));
-  const [{ data: s }, { data: fl }] = await Promise.all([
+  const [{ data: s }, { data: fl }, { data: lastF }] = await Promise.all([
     admin.from("settings").select("rank,short_name,full_name,crew_role,quals,checks").eq("user_id", w.user_id).maybeSingle(),
     admin.from("flights").select("date," + COLS.join(",")).eq("user_id", w.user_id).gte("date", yearAgo),
+    admin.from("flights").select("date").eq("user_id", w.user_id).order("date", { ascending: false }).limit(1),
   ]);
   const q = s?.quals || {}, role = s?.crew_role || "pilot";
   const items = (Array.isArray(s?.checks) ? s.checks : []).filter((c: any) => c?.name).map((c: any) => {
@@ -37,7 +38,18 @@ Deno.serve(async (req) => {
     const days = daysBetween(today, due), span = c.done && !c.due ? daysBetween(c.done, due) : (+c.months || 12) * 30.44;
     const pct = Math.max(0, Math.min(1, days / Math.max(1, span)));
     return { name: c.name, grp: c.grp || "gen", due, days, pct: Math.round(pct * 100) / 100, st: days < 0 ? "over" : days === 0 || today >= remindOf(c, due) ? "soon" : "ok" };
-  }).sort((a: any, b: any) => (a.days ?? 1e9) - (b.days ?? 1e9));
+  });
+  // flying currency: fly at least every 28 days (CAT B) or 21 days (CAT C / D); none for CONV / NIL
+  const lim = ({ B: 28, C: 21, D: 21 } as Record<string, number>)[q.ops] || 0;
+  if (lim) {
+    const last = lastF?.[0]?.date || "";
+    if (!last) items.push({ name: "FLYING CURRENCY", grp: "fly", due: "", days: null, pct: 0, st: "none" });
+    else {
+      const due = addDays(last, lim), days = daysBetween(today, due);
+      items.push({ name: "FLYING CURRENCY", grp: "fly", due, days, pct: Math.round(Math.max(0, Math.min(1, days / lim)) * 100) / 100, st: days < 0 ? "over" : days <= 7 ? "soon" : "ok" });
+    }
+  }
+  items.sort((a: any, b: any) => (a.days ?? 1e9) - (b.days ?? 1e9));
   const hrs = (from: string) => { const l = (fl || []).filter((f: any) => f.date >= from); return { h: r1(l.reduce((a: number, f: any) => a + COLS.reduce((x, k) => x + (+f[k] || 0), 0), 0)), n: l.length }; };
   const name = s?.short_name || (s?.full_name || "").split(/\s+/)[0] || "";
   return json({

@@ -390,7 +390,7 @@ const unitLine = () => [settings.unit, settings.base].filter(Boolean).join(' · 
 const initials = () => { const own = (settings.full_name || user?.email || 'P').split(/\s+(?:BIN|BINTI|BT|B\.|A\/L|A\/P)\s+/i)[0].trim().split(/\s+/); return ((own[0] || 'P')[0] + (own[1] ? own[1][0] : '')).toUpperCase(); }; // own name, before BIN / BINTI
 const avatar = (cls = '') => settings.photo ? `<img class="ava ${cls}" src="${esc(settings.photo)}" alt="">` : `<span class="ava ${cls}">${esc(initials())}</span>`;
 function curSummary() {
-  const st = checksList().map(c => checkState(c));
+  const st = allItems().map(c => checkState(c));
   const over = st.filter(x => x.cls === 'over').length, soon = st.filter(x => x.cls === 'soon').length;
   return { over, soon, cls: over ? 'over' : soon ? 'soon' : st.some(x => x.cls === 'ok') ? 'ok' : 'none', txt: over ? `${over} overdue` : soon ? `${soon} due soon` : 'All current' };
 }
@@ -1150,7 +1150,16 @@ const defChecks = () => [
   { name: 'SURVIVAL', months: 36 }, { name: 'DECOMPRESSION CHAMBER', months: 36 }, { name: 'UWET', months: 36 },
 ].map(ck);
 const checksList = () => (Array.isArray(settings.checks) && settings.checks.length ? settings.checks : defChecks());
-const GRP = { cat: 'Category & standard checks', gen: 'Checks & drills', rq: 'Role qualifications (RQ)' };
+const GRP = { fly: 'Flying currency', cat: 'Category & standard checks', gen: 'Checks & drills', rq: 'Role qualifications (RQ)' };
+// flying currency: fly at least every 28 days (CAT B) or 21 days (CAT C / D); none for CONV or NIL
+const flyLimit = () => ({ B: 28, C: 21, D: 21 })[quals().ops] || 0;
+function flyItem() {
+  const lim = flyLimit(); if (!lim) return null;
+  const last = flights.reduce((a, f) => f.date > a ? f.date : a, '');
+  let due = ''; if (last) { const [y, mo, d] = last.split('-').map(Number); due = ymd(new Date(y, mo - 1, d + lim)); }
+  return { name: 'FLYING CURRENCY', grp: 'fly', done: last, due, months: '', rn: 7, ru: 'd', fly: lim };
+}
+const allItems = () => { const f = flyItem(); return f ? [f, ...checksList()] : checksList(); };
 const grpOf = c => GRP[c.grp] ? c.grp : 'gen';
 // category: ops cat B / C / D, CONV (under conversion) or NIL; instructor cat B or C with the instructor type of the crew role
 const CATS = { B: 'B', C: 'C', D: 'D', CONV: 'CONV (under conversion)', NIL: 'NIL' };
@@ -1214,8 +1223,10 @@ function checkState(c) {
 const dmy = v => v ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(2, 4)}` : '–';
 async function saveChecks(list) { const ns = { ...settings, checks: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
 function viewChecks(m) {
-  const all = checksList().map((c, i) => ({ c, i, s: checkState(c) })), cs = curSummary(), q = quals();
-  const card = ({ c, i, s }) => `<button type="button" class="curcard ${s.cls}" data-i="${i}">
+  const fi = flyItem(), all = (fi ? [{ c: fi, i: -1, s: checkState(fi) }] : []).concat(checksList().map((c, i) => ({ c, i, s: checkState(c) }))), cs = curSummary(), q = quals();
+  const tapAttr = i => i < 0 ? 'data-fly="1"' : `data-i="${i}"`;
+  const flyNote = fi ? `CAT ${esc(q.ops)}: fly at least every ${fi.fly} days. ${fi.done ? 'Last flight ' + dmy(fi.done) + '.' : 'No flight logged yet.'} Each flight you log resets it.` : '';
+  const card = ({ c, i, s }) => `<button type="button" class="curcard ${s.cls}" ${tapAttr(i)}>
       <span class="cc-top"><b>${esc(c.name)}</b><span class="cktxt ${s.cls}">${s.txt}</span></span>
       <span class="cc-due"><small>DUE</small>${dueOf(c) ? dLabel(dueOf(c)) : c.done && !+c.months ? 'No expiry' : 'Not entered'}</span>
       <span class="cc-bar"><i style="width:${barPct(c)}%"></i></span>
@@ -1224,10 +1235,10 @@ function viewChecks(m) {
   const sec = g => {
     const l = all.filter(x => grpOf(x.c) === g).sort((x, y) => x.s.days - y.s.days);
     let extra = '';
+    if (g === 'fly') { if (!l.length) return ''; extra = `<p class="hint">${flyNote}</p>`; }
     if (g === 'cat') extra = `<div class="catline"><span><small>CATEGORY</small><b>${esc(catLine() || 'Not set')}</b></span><a class="btn ghost" href="#setup">Edit category</a></div>`;
-    if (g === 'rq' && !l.length) extra = crewRole() === 'steward' ? '<p class="hint">No role qualifications for your crew role. Tap + Add RQ if your unit has one.</p>'
-      : `<p class="hint">RQ differ by aircraft. ${hasC130() ? 'Load the C-130 list (PARA, HE, CDS, SURV/MAROP, TALO …) or add your own.' : 'Add the RQ of your aircraft with + Add RQ.'}</p>${hasC130() ? '<div class="btns" style="margin-bottom:10px"><button class="btn ghost" type="button" id="rqLoad">Load C-130 RQ list</button></div>' : ''}`;
-    return `<section class="cursec"><div class="head" style="margin:18px 0 8px"><h2 style="margin:0">${GRP[g]}</h2><button class="btn ghost" type="button" data-new="${g}">+ Add${g === 'rq' ? ' RQ' : ''}</button></div>
+    if (g === 'rq') extra = `${l.length ? '' : '<p class="hint">No RQ selected. When you get an RQ, tap Select RQ and tick it.</p>'}${rqPreset().length ? '<div class="btns" style="margin-bottom:10px"><button class="btn ghost" type="button" data-rqsel>Select RQ</button></div>' : ''}`;
+    return `<section class="cursec"><div class="head" style="margin:18px 0 8px"><h2 style="margin:0">${GRP[g]}</h2>${g === 'fly' ? '' : `<button class="btn ghost" type="button" data-new="${g}">+ Add${g === 'rq' ? ' own RQ' : ''}</button>`}</div>
       ${extra}${l.length ? `<div class="curgrid">${l.map(card).join('')}</div>` : g === 'rq' ? '' : '<div class="empty">Nothing here yet.</div>'}</section>`;
   };
   // ---- at a glance: rings + one compact row per item (tap a row to open it) ----
@@ -1237,37 +1248,44 @@ function viewChecks(m) {
   const nOk = all.filter(x => x.s.cls === 'ok').length, nSet = all.filter(x => x.s.cls !== 'none').length;
   const now = new Date(), ago = d => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - d)), fl = sorted();
   const per = (lbl, from) => { const l = fl.filter(f => f.date >= from), t = sumOf(l); return { lbl, h: t.t, n: l.length }; };
+  const fs = fi ? checkState(fi) : null, flyPct = fi && fi.due ? Math.max(0, Math.min(1, fs.days / fi.fly)) : 0;
+  const flyCol = fs ? ({ over: 'var(--red)', soon: '#e8a317', ok: '#22a35a' })[fs.cls] || 'transparent' : 'transparent';
+  const flyRing = `<svg viewBox="0 0 100 100" class="ringsvg"><circle cx="50" cy="50" r="42" class="rtrack"/>${flyPct ? `<circle cx="50" cy="50" r="42" stroke="${flyCol}" stroke-dasharray="${2 * Math.PI * 42 * flyPct} ${2 * Math.PI * 42}"/>` : ''}</svg>`;
+  const flyIn = !fi ? '<b class="num">–</b><span>no limit</span>' : !fi.due ? '<b class="num">–</b><span>no flight</span>' : fs.days < 0 ? `<b class="num" style="color:var(--red)">${-fs.days}</b><span>days over</span>` : `<b class="num">${fs.days}</b><span>days left</span>`;
   const P = [per('28 days', ago(28)), per('90 days', ago(90)), per('12 months', ymd(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())))];
   const C = 2 * Math.PI * 42, seg = (n, off, col) => n ? `<circle cx="50" cy="50" r="42" stroke="${col}" stroke-dasharray="${C * n / all.length} ${C}" stroke-dashoffset="${-C * off / all.length}"/>` : '';
   const donut = `<svg viewBox="0 0 100 100" class="ringsvg"><circle cx="50" cy="50" r="42" class="rtrack"/>${seg(cs.over, 0, 'var(--red)')}${seg(cs.soon, cs.over, '#e8a317')}${seg(nOk, cs.over + cs.soon, '#22a35a')}</svg>`;
   const left = x => { const d = x.s.days; return x.s.cls === 'none' ? 'Not entered' : d >= 1e6 ? 'No expiry' : d < 0 ? `${-d} day${d === -1 ? '' : 's'} over` : `${d} day${d === 1 ? '' : 's'} left`; };
   const remain = c => { const due = dueOf(c); if (!due) return c.done ? 100 : 0; if (!c.done) { const d = Math.round((parseD(due) - parseD(today())) / 864e5); return d < 0 ? 0 : Math.min(100, d / ((+c.months || 12) * 30.44) * 100); } return 100 - barPct(c); };
-  const row = x => `<button type="button" class="rrow ${x.s.cls}" data-i="${x.i}"><span class="rtop"><i class="ckdot ${x.s.cls}"></i><b>${esc(x.c.name)}</b><span class="rleft">${left(x)}</span><span class="rdue">${dueOf(x.c) ? dmy(dueOf(x.c)) : x.c.done && !+x.c.months ? 'QUAL' : '–'}${docsOf(x.c).length ? ' 📎' : ''}</span></span><span class="rbar"><i style="width:${remain(x.c).toFixed(0)}%"></i></span></button>`;
+  const row = x => `<button type="button" class="rrow ${x.s.cls}" ${tapAttr(x.i)}><span class="rtop"><i class="ckdot ${x.s.cls}"></i><b>${esc(x.c.name)}</b><span class="rleft">${left(x)}</span><span class="rdue">${dueOf(x.c) ? dmy(dueOf(x.c)) : x.c.done && !+x.c.months ? 'QUAL' : '–'}${docsOf(x.c).length ? ' 📎' : ''}</span></span><span class="rbar"><i style="width:${remain(x.c).toFixed(0)}%"></i></span></button>`;
   const panel = g => { const l = all.filter(x => grpOf(x.c) === g && pass(x)).sort((x, y) => x.s.days - y.s.days); if (!l.length && flt !== 'all' && flt !== g) return '';
-    return `<div class="rpanel"><div class="rph"><span>${GRP[g].toUpperCase()}</span>${g === 'cat' ? `<a href="#setup">${esc(catLine() || 'Set category')}</a>` : ''}<button type="button" class="rpadd" data-new="${g}" aria-label="Add to ${GRP[g]}">+</button></div>
-      ${l.map(row).join('') || `<p class="hint" style="margin:6px 0">${g === 'rq' ? (hasC130() && crewRole() !== 'steward' ? 'No RQ yet. <button type="button" class="linkbtn" id="rqLoad">Load C-130 RQ list</button> or tap +.' : 'No RQ yet. Tap + to add the RQ of your aircraft.') : 'Nothing here yet. Tap +.'}</p>`}</div>`; };
+    if (g === 'fly' && !l.length) return '';
+    return `<div class="rpanel"><div class="rph"><span>${GRP[g].toUpperCase()}</span>${g === 'cat' ? `<a href="#setup">${esc(catLine() || 'Set category')}</a>` : ''}${g === 'rq' && rqPreset().length ? '<button type="button" class="linkbtn" data-rqsel>Select RQ</button>' : ''}${g === 'fly' ? '' : `<button type="button" class="rpadd" data-new="${g}" aria-label="Add to ${GRP[g]}">+</button>`}</div>
+      ${l.map(row).join('') || `<p class="hint" style="margin:6px 0">${g === 'rq' ? 'No RQ selected. When you get an RQ, tap Select RQ and tick it.' : 'Nothing here yet. Tap +.'}</p>`}${g === 'fly' ? `<p class="hint" style="margin:2px 0 6px">${flyNote}</p>` : ''}</div>`; };
   m.innerHTML = `<div class="head"><h1>Currency</h1><button class="btn ghost" type="button" id="ckView">${view === 'list' ? 'Cards view' : 'List view'}</button></div>
   <div class="glance">
-    <div class="ring main">${donut}<div class="rin"><b class="num">${nOk}<small>/${all.length}</small></b><span>current</span></div><em>${cs.over ? `<i class="ckdot over"></i>${cs.over} overdue` : cs.soon ? `<i class="ckdot soon"></i>${cs.soon} due soon` : nSet ? '<i class="ckdot ok"></i>All current' : 'Not set up'}</em></div>
-    ${P.map(x => `<div class="ring"><svg viewBox="0 0 100 100" class="ringsvg"><circle cx="50" cy="50" r="42" class="rtrack"/><circle cx="50" cy="50" r="42" class="rfull"/></svg><div class="rin"><b class="num">${h1(x.h)}</b><span>✈ ${x.n}</span></div><em>${x.lbl}</em></div>`).join('')}
+    <div class="ring"><em class="rt">CHECKS</em><div class="rwrap">${donut}<div class="rin"><b class="num">${nOk}<small>/${all.length}</small></b><span>current</span></div></div><em>${cs.over ? `<i class="ckdot over"></i>${cs.over} overdue` : cs.soon ? `<i class="ckdot soon"></i>${cs.soon} due soon` : nSet ? '<i class="ckdot ok"></i>All current' : 'Not set up'}</em></div>
+    <div class="ring"><em class="rt">FLYING</em><div class="rwrap">${flyRing}<div class="rin">${flyIn}</div></div><em>${fi ? `CAT ${esc(q.ops)} · every ${fi.fly} days` : q.ops ? `CAT ${esc(q.ops)} · no limit` : 'Set your CAT'}</em></div>
+    <div class="ghrs"><em class="rt">HOURS FLOWN</em>${P.map(x => `<div><span>${x.lbl}</span><b class="num">${h1(x.h)}</b><small>${x.n} sortie${x.n === 1 ? '' : 's'}</small></div>`).join('')}</div>
   </div>
   <div class="chips ckf">${Object.entries(FL).map(([k, l]) => `<button type="button" class="chip ${flt === k ? 'on' : ''}" data-f="${k}">${l}${k === 'over' && cs.over ? ' ' + cs.over : k === 'soon' && cs.soon ? ' ' + cs.soon : ''}</button>`).join('')}</div>
-  ${view === 'list' ? ['cat', 'gen', 'rq'].map(panel).join('') || '<div class="empty">Nothing in this filter.</div>'
+  ${view === 'list' ? ['fly', 'cat', 'gen', 'rq'].map(panel).join('') || '<div class="empty">Nothing in this filter.</div>'
     : `<div class="cursum">
     <div class="${cs.over ? 'over' : ''}"><b class="num">${cs.over}</b><span>Overdue</span></div>
     <div class="${cs.soon ? 'soon' : ''}"><b class="num">${cs.soon}</b><span>Due soon</span></div>
     <div class="ok"><b class="num">${nOk}</b><span>Current</span></div>
-  </div>${['cat', 'gen', 'rq'].map(sec).join('')}`}
+  </div>${['fly', 'cat', 'gen', 'rq'].map(sec).join('')}`}
   <p class="hint" style="margin:10px 2px 16px">Tap an item to update it, attach its PDF, or set its reminder.${q.ops ? '' : ' Set your category in <a href="#setup">Profile setup</a>.'}</p>
   <div class="card" id="pushCard" style="margin-bottom:14px"></div>
   <div class="btns"><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>`;
   $('#ckView').onclick = () => { ui.ckView = view === 'list' ? 'cards' : 'list'; saveUi(); viewChecks(m); };
   $$('[data-f]', m).forEach(b => b.onclick = () => { ui.ckF = b.dataset.f; saveUi(); viewChecks(m); });
-  $$('.rrow', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
+  $$('.rrow[data-i]', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
+  $$('[data-fly]', m).forEach(b => b.onclick = () => go('add'));
+  $$('[data-rqsel]', m).forEach(b => b.onclick = () => selectRq(m));
   pushCard();
-  $$('.curcard', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
+  $$('.curcard[data-i]', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
   $$('[data-new]', m).forEach(b => b.onclick = () => editCheck(-1, m, b.dataset.new));
-  const ld = $('#rqLoad', m); if (ld) ld.onclick = async () => { const l = checksList().map(c => ({ ...c })), have = new Set(l.map(c => c.name)); rqPreset().forEach(r => have.has(r.name) || l.push(r)); try { await saveChecks(l); toast('C-130 RQ list added. Tap each to enter the date done.'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); } };
   $('#ckIcsAll').onclick = () => { const l = checksList().filter(c => c.name && dueOf(c)); if (!l.length) return toast('Enter the Date CX first'); downloadIcs(l, 'avtr-checks.ics'); };
 }
 // how much of the validity period is used up (for the bar)
@@ -1301,7 +1319,7 @@ function editCheck(i, m, grp = 'gen') {
     d.innerHTML = `<form method="dialog" class="ckform"><div class="head" style="margin:0 0 8px"><h2 style="margin:0">${isNew ? 'Add check' : esc(c.name)}</h2><button type="button" class="chip" data-x aria-label="Close">✕</button></div>
       <label for="ekn">Subject</label><input id="ekn" value="${esc(c.name)}" placeholder="E.G. AIRCREW MEDICAL" required>
       <div class="row"><div><label for="ekdBtn">Date CX (done)</label>${dateField('ekd', c.done)}</div><div><label for="ekm">Valid (months)</label><input id="ekm" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}" placeholder="No expiry"></div></div>
-      <label for="ekg">Group</label><select id="ekg">${Object.entries(GRP).map(([k, l]) => `<option value="${k}" ${grpOf(c) === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label for="ekg">Group</label><select id="ekg">${Object.entries(GRP).filter(([k]) => k !== 'fly').map(([k, l]) => `<option value="${k}" ${grpOf(c) === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${c.auto === 'sim' ? '<p class="hint" style="margin:4px 0 0">Date CX follows your latest practice on the Simulator page.</p>' : ''}
       <label for="ekvBtn">Date due</label>${dateField('ekv', due)}
       <p class="hint" style="margin:4px 0 10px">Worked out from Date CX and months valid. Change it if your unit gives a different date. Leave months empty for a qualification with no expiry.</p>
@@ -1754,10 +1772,47 @@ async function runScan(m) {
 }
 
 /* ================= settings ================= */
+/* ---- RQ: tick the C-130H RQ you hold; only ticked RQ are kept and shown ---- */
+function rqRows(pre, list, keep = {}) {
+  return `<div class="rqsel">${rqPreset().map((r, k) => {
+    const have = list.find(c => c.name === r.name), on = keep[k] ? keep[k].on : !!have, v = keep[k] ? keep[k].d : (have?.done || '');
+    return `<div class="rqrow ${on ? 'on' : ''}" data-k="${k}"><label class="chk"><input type="checkbox" data-rqk="${k}" ${on ? 'checked' : ''}> ${esc(r.name)} <small class="hint">${r.months ? r.months + ' monthly' : 'special'}</small></label><div class="rqd">${dateField(pre + k, v)}</div></div>`;
+  }).join('')}</div>`;
+}
+function rqBind(box) { box.addEventListener('change', e => { const c = e.target.closest('[data-rqk]'); if (c) c.closest('.rqrow').classList.toggle('on', c.checked); }); }
+// apply the ticks to a check list: add or date the ticked RQ, drop the unticked; returns an error text or ''
+function rqApply(box, pre, list) {
+  const P = rqPreset();
+  for (const [k, r] of P.entries()) {
+    const on = $(`[data-rqk="${k}"]`, box).checked, d = $('#' + pre + k).value, i = list.findIndex(c => c.name === r.name);
+    if (on && !d) return `Enter the date done for ${r.name}`;
+    if (!on) { if (i >= 0) list.splice(i, 1); continue; }
+    if (i >= 0) { const c = list[i]; c.grp = 'rq'; if (d !== c.done) { c.done = d; c.due = ''; } } else list.push({ ...r, done: d });
+  }
+  return '';
+}
+function selectRq(m) {
+  const d = document.createElement('dialog'); d.className = 'sheet-d'; document.body.appendChild(d);
+  d.innerHTML = `<form method="dialog"><div class="head" style="margin:0 0 6px"><h2 style="margin:0">Select RQ</h2><button type="button" class="chip" data-x aria-label="Close">✕</button></div>
+    <p class="hint" style="margin:0 0 8px">C-130H role qualifications. Tick the RQ you hold and enter the date done. Untick an RQ you no longer hold.</p>
+    ${rqRows('sq', checksList())}
+    <div class="btns" style="margin-top:12px"><button class="btn" type="submit">Save</button></div></form>`;
+  rqBind(d);
+  const close = () => { d.close(); d.remove(); };
+  d.onclick = e => { if (e.target === d || e.target.closest('[data-x]')) close(); };
+  d.onsubmit = async e => {
+    e.preventDefault();
+    const l = checksList().map(c => ({ ...c })), err = rqApply(d, 'sq', l); if (err) return toast(err);
+    try { await saveChecks(l); close(); toast('RQ saved'); viewChecks(m); } catch (er) { toast('Failed: ' + errMsg(er)); }
+  };
+  d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+  d.showModal();
+}
+
 /* ---- phone widget (iPhone: Scriptable) ---- */
 // a preview of the medium widget, from the data in this browser
 function widgetPreview() {
-  const l = checksList().map(c => ({ c, s: checkState(c) })).sort((x, y) => x.s.days - y.s.days), cs = curSummary();
+  const l = allItems().map(c => ({ c, s: checkState(c) })).sort((x, y) => x.s.days - y.s.days), cs = curSummary();
   const now = new Date(), from = d => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - d)), fl = sorted();
   const H = (lbl, f) => { const x = fl.filter(v => v.date >= f); return `<div><b>${h1(sumOf(x).t)}</b><small>${lbl} · ✈${x.length}</small></div>`; };
   const left = x => x.s.cls === 'none' ? 'not set' : x.s.days >= 1e6 ? 'no expiry' : x.s.days < 0 ? `${-x.s.days}d over` : `${x.s.days}d left`;
@@ -1836,21 +1891,20 @@ function viewSetup(m) {
       <div class="row" id="su_instD">${D('su_ic', 'Inst cat due', dueAt('INST CAT'))}${D('su_is', 'Inst std check due', dueAt('INST STD CHECK'))}</div>
       <p class="hint" id="su_note"></p>
     </div>
-    <div class="card" id="su_rq"><h2>Role qualifications (RQ)</h2>
-      <p class="hint">RQ are different on every aircraft. The C-130 list is ready below; on another aircraft, add your own RQs later in Currency.</p>
-      <label class="chk"><input type="checkbox" id="su_rqOn" ${haveRq.size || hasC130() ? 'checked' : ''}> Use the C-130 RQ list</label>
+    <div class="card" id="su_rq"><h2>Role qualifications (RQ) · C-130H</h2>
+      <p class="hint">Tick only the RQ you hold and enter the date done. Not qualified yet? Leave it unticked: it stays hidden until you tick it later in Currency → Select RQ. On another aircraft, add your own RQ in Currency.</p>
       <div id="su_rqL"></div>
     </div>
     <div class="btns"><button class="btn" type="submit">${first ? 'Save and start' : 'Save'}</button>${first ? '' : '<a class="btn ghost" href="#checks">Cancel</a>'}</div>
   </form>`;
   const role = () => $('#su_role').value;
   const drawRq = () => {
-    const on = $('#su_rqOn').checked, prev = {}; $$('#su_rqL input[type=hidden]').forEach(i => prev[i.id] = i.value);
-    const keep = settings.crew_role; settings.crew_role = role(); const l = rqPreset(); settings.crew_role = keep;
-    $('#su_rq').hidden = !l.length;
-    $('#su_rqL').innerHTML = on ? `<p class="hint" style="margin:8px 0">Date done for each RQ you hold (leave empty if not qualified). 6-monthly: PARA, HE, CDS, SURV/MAROP, TAC NAV. Yearly: MPRT, TALO, HAHO/HALO, TAC FORM. Special: no expiry.</p>
-      <div class="rqgrid">${l.map((r, k) => { const id = 'su_rq' + k, v = prev[id] ?? (byName(r.name)?.done || ''); return `<div><label for="${id}Btn">${esc(r.name)} <small class="hint">${r.months ? r.months + ' mo' : 'special'}</small></label>${dateField(id, v)}</div>`; }).join('')}</div>` : '';
+    const box = $('#su_rqL'), keepTicks = {};
+    $$('.rqrow', box).forEach(r => { const k = r.dataset.k; keepTicks[k] = { on: $('[data-rqk]', r).checked, d: $('#su_rq' + k).value }; });
+    const keep = settings.crew_role; settings.crew_role = role(); const n = rqPreset().length; box.innerHTML = n ? rqRows('su_rq', cl, keepTicks) : ''; settings.crew_role = keep;
+    $('#su_rq').hidden = !n;
   };
+  rqBind($('#su_rqL'));
   const sync = () => {
     const ops = $('#su_ops').value, on = ['B', 'C', 'D'].includes(ops), inst = $('#su_inst').value;
     $$('#su_inst option').forEach(o => { if (o.value) o.textContent = o.value + ' - ' + INST_T[role()]; });
@@ -1859,7 +1913,6 @@ function viewSetup(m) {
   };
   $('#su_ops').onchange = sync; $('#su_inst').onchange = sync;
   $('#su_role').onchange = () => { sync(); drawRq(); };
-  $('#su_rqOn').onchange = drawRq;
   $('#su_os').addEventListener('change', () => { if (!$('#su_ir').value && role() === 'pilot') setDateField('su_ir', $('#su_os').value); });
   sync(); drawRq();
   $('#suF').onsubmit = async e => {
@@ -1882,10 +1935,7 @@ function viewSetup(m) {
         if (dates[name] && dates[name] !== dueOf(c)) { c.due = dates[name]; if (!c.months) c.months = months; }
         if (k < 0) list.push(c);
       });
-      if ($('#su_rqOn').checked) rqPreset().forEach((r, k) => {
-        const d = v('su_rq' + k), c = list.find(x => x.name === r.name);
-        if (c) { if (d && d !== c.done) { c.done = d; c.due = ''; } c.grp = 'rq'; } else list.push({ ...r, done: d });
-      });
+      if (rqPreset().length) { const er = rqApply($('#su_rqL'), 'su_rq', list); if (er) { settings.crew_role = keepRole; return toast(er); } }
       const ns = { ...settings, crew_role: role(), rank: v('su_rank').trim().toUpperCase(), short_name: v('su_short').trim().toUpperCase(), full_name: v('su_full').trim().toUpperCase(),
         unit: v('su_unit').trim().toUpperCase(), base: v('su_base').trim().toUpperCase(), quals: { ...q, ops, inst, setup: 1 }, checks: list };
       await store.saveSettings(ns); settings = ns; writeCache(); shell(); toast(first ? 'Profile saved ✓' : 'Saved'); location.hash = 'checks'; render();

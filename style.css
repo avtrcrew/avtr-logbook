@@ -335,3 +335,13 @@ dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 .wphr{display:flex;justify-content:space-between;margin:8px 0}.wphr b{display:block;font:700 17px/1.1 "Space Grotesk",sans-serif}.wphr small{font-size:9px;opacity:.6}
 .wpi{display:flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 0}.wpi .ckdot{width:7px;height:7px;margin:0}.wpi b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wpi span{white-space:nowrap;opacity:.9}.wpi span.ok,.wpi span.none{color:#fff;opacity:.6}.wpi em{margin-left:auto;font-style:normal;font-size:10px;opacity:.6;white-space:nowrap}
+/* glance v2: checks ring, flying ring, hours list */
+.glance{grid-template-columns:1fr 1fr 1.25fr;gap:10px;align-items:stretch}
+.ring .rt,.ghrs .rt{display:block;font-style:normal;font-size:11px;font-weight:700;letter-spacing:.08em;opacity:.7;margin:0 0 6px}
+.ring .rwrap{position:relative}.ring .rin{max-width:120px}
+.ghrs{display:flex;flex-direction:column;gap:6px;padding-left:10px;border-left:1px solid rgba(255,255,255,.14)}
+.ghrs div{display:grid;grid-template-columns:1fr auto;align-items:baseline;column-gap:6px}.ghrs span{font-size:12px;opacity:.8}
+.ghrs b{font:600 18px/1.1 "Space Grotesk",sans-serif;text-align:right}.ghrs small{grid-column:1/-1;font-size:10px;opacity:.55;margin-top:-2px}
+@media (max-width:420px){.glance{grid-template-columns:1fr 1fr 1.25fr;padding:14px 10px 12px}.ghrs b{font-size:16px}}
+.rqsel{display:flex;flex-direction:column;gap:4px}.rqrow{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;padding:4px 10px;flex-wrap:wrap}
+.rqrow .chk{margin:6px 0}.rqrow .rqd{display:none;min-width:150px}.rqrow.on .rqd{display:block}.rqrow.on{border-color:var(--blue2)}
