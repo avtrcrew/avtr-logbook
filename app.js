@@ -378,6 +378,7 @@ const IC = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>',
   plane: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 0 1.5 1 1.5 2v5l7 4v2l-7-2v4l2 1.5V20l-3.5-1-3.5 1v-1.5l2-1.5v-4l-7 2v-2l7-4V4c0-1 .5-2 1.5-2z"/></svg>',
   out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2.5"/><rect x="9" y="6" width="6" height="5" rx="1"/><path d="M11 18h2"/></svg>',
   key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>',
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>'
 };
@@ -404,7 +405,7 @@ function openDrawer() {
     <nav class="dnav">
       ${L('home', 'home', 'Home')}${L('log', 'log', 'Logbook')}${L('add', 'add', 'Add flight')}${L('stats', 'stats', 'Stats')}
       <hr>
-      ${L('checks', 'cur', 'Currency', `<em class="dbadge ${cs.cls}">${cs.txt}</em>`)}${L('sim', 'sim', 'Simulator')}${L('summary', 'sum', 'Periodic summary')}
+      ${L('checks', 'cur', 'Currency', `<em class="dbadge ${cs.cls}">${cs.txt}</em>`)}${L('sim', 'sim', 'Simulator')}${L('widget', 'phone', 'Phone widget')}${L('summary', 'sum', 'Periodic summary')}
       <hr>
       ${L('print', 'print', 'Print PDF')}${L('scan', 'scan', 'Scan logbook')}
       <hr>
@@ -520,7 +521,7 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', licence: 'Licence', admin: 'Admin', scan: 'Scan logbook', settings: 'Settings', setup: 'Profile setup' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', licence: 'Licence', admin: 'Admin', scan: 'Scan logbook', settings: 'Settings', setup: 'Profile setup', widget: 'Widget' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
@@ -543,7 +544,7 @@ function render() {
   const r0 = curRoute(), r = needSetup() && !['licence', 'setup'].includes(r0) ? 'setup' : r0;
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (!['home', 'log', 'add', 'stats'].includes(r) && a.dataset.r === 'menu')));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, licence: viewLicence, admin: viewAdmin, scan: viewScan, settings: viewSettings, setup: viewSetup })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, licence: viewLicence, admin: viewAdmin, scan: viewScan, settings: viewSettings, setup: viewSetup, widget: viewWidget })[r](m);
 }
 let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
 addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
@@ -1753,6 +1754,53 @@ async function runScan(m) {
 }
 
 /* ================= settings ================= */
+/* ---- phone widget (iPhone: Scriptable) ---- */
+// a preview of the medium widget, from the data in this browser
+function widgetPreview() {
+  const l = checksList().map(c => ({ c, s: checkState(c) })).sort((x, y) => x.s.days - y.s.days), cs = curSummary();
+  const now = new Date(), from = d => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - d)), fl = sorted();
+  const H = (lbl, f) => { const x = fl.filter(v => v.date >= f); return `<div><b>${h1(sumOf(x).t)}</b><small>${lbl} · ✈${x.length}</small></div>`; };
+  const left = x => x.s.cls === 'none' ? 'not set' : x.s.days >= 1e6 ? 'no expiry' : x.s.days < 0 ? `${-x.s.days}d over` : `${x.s.days}d left`;
+  return `<div class="wprev" aria-label="Widget preview"><div class="wph"><b>${esc(callName())}</b><span class="${cs.cls}"><i class="ckdot ${cs.cls}"></i>${esc(cs.txt)}</span></div>
+    <div class="wphr">${H('28 DAYS', from(28))}${H('90 DAYS', from(90))}${H('12 MONTHS', ymd(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())))}</div>
+    ${l.slice(0, 3).map(x => `<div class="wpi"><i class="ckdot ${x.s.cls}"></i><b>${esc(x.c.name)}</b><span class="${x.s.cls}">${left(x)}</span><em>${dueOf(x.c) ? dmy(dueOf(x.c)) : ''}</em></div>`).join('')}</div>`;
+}
+function viewWidget(m) {
+  m.innerHTML = `<div class="head"><h1>Phone widget</h1></div>
+  <div class="stack">
+    <div class="card"><h2>Your currency on the Home Screen</h2>
+      <p class="hint">See what is overdue or due soon, and your hours for 28 days, 90 days and 12 months, without opening the app.</p>
+      ${widgetPreview()}</div>
+    <div class="card"><h2>iPhone / iPad</h2>
+      <ol class="steps">
+        <li>Install <b>Scriptable</b> from the App Store. It is free. <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Open App Store</a></li>
+        <li>Copy your widget script:<div class="btns" style="margin-top:6px"><button class="btn" type="button" id="wCopy" ${DEMO ? 'disabled' : ''}>${DEMO ? 'Sign in first' : 'Preparing…'}</button></div></li>
+        <li>Open Scriptable, tap <b>+</b> and paste. Tap the title at the top and name it <b>AVTR Logbook</b>. Tap ▶ to see it.</li>
+        <li>On the Home Screen, touch and hold an empty spot, tap <b>Edit</b> → <b>Add Widget</b> → <b>Scriptable</b>. Pick small, medium or large and tap <b>Add Widget</b>.</li>
+        <li>Touch and hold the new widget → <b>Edit Widget</b> → <b>Script</b>: AVTR Logbook.</li>
+      </ol>
+      <p class="hint">Lock Screen: customise the Lock Screen, add a Scriptable widget and choose AVTR Logbook. The widget refreshes about every 2 hours (iPhone decides the exact time). Tap it to open your Currency page.</p></div>
+    <div class="card"><h2>Android</h2><p class="hint">An Android widget is coming later. Meanwhile, turn on phone notifications on the Currency page.</p></div>
+    ${DEMO ? '' : `<div class="card"><h2>Widget key</h2><p class="hint">The script holds a private key that shows only your currency summary and hours. Do not share it. If it was shared by mistake, reset the key and copy the script again: the old widget stops working.</p><div class="btns"><button class="btn danger" type="button" id="wReset">Reset key</button></div></div>`}
+  </div>`;
+  if (DEMO) return;
+  let script = '';
+  const prep = async reset => {
+    const b = $('#wCopy'); if (!b) return; b.disabled = true; b.textContent = 'Preparing…';
+    try {
+      const [{ data: key, error }, tpl] = await Promise.all([sb.rpc('widget_token', { p_reset: !!reset }), fetch('scriptable.js?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })]);
+      if (error) throw error;
+      script = tpl.replace('__KEY__', key).replace('__API__', CFG.supabaseUrl).replace('__APP__', location.origin + location.pathname);
+      b.disabled = false; b.textContent = 'Copy widget script';
+      if (reset) toast('New key made. Copy the script again into Scriptable.');
+    } catch (err) { b.textContent = 'Try again'; b.disabled = false; script = ''; toast('Failed: ' + errMsg(err)); }
+  };
+  // the script is ready before the tap, because iPhone only lets a page copy straight after a tap
+  $('#wCopy').onclick = () => script ? copyText(script) : prep();
+  $('#wReset').onclick = () => { if (confirm('Make a new key? Your current widget stops working until you paste the new script.')) prep(true); };
+  prep();
+}
+
 /* ---- profile setup: asked once after sign-up, and from Settings / Currency ---- */
 function viewSetup(m) {
   const q = quals(), first = !q.setup, cl = checksList(), byName = n => cl.find(c => c.name === n);
