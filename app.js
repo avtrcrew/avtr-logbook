@@ -217,7 +217,7 @@ const Remote = {
   async del(id) { const { error } = await sb.from('flights').delete().eq('id', id); if (error) throw error; },
   async getSettings() { const { data, error } = await sb.from('settings').select('*').maybeSingle(); if (error) throw error; return data; },
   async saveSettings(s) {
-    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, updated_at: new Date().toISOString() };
+    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, updated_at: new Date().toISOString() };
     const { error } = await sb.from('settings').upsert(row); if (error) throw error;
   }
 };
@@ -258,8 +258,62 @@ const IC = {
   log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h12a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M8 9h7M8 13h7"/></svg>',
   add: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>',
   stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
-  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'
+  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  cur: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  sim: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4"/></svg>',
+  sum: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h4"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/></svg>',
+  scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>',
+  plane: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 0 1.5 1 1.5 2v5l7 4v2l-7-2v4l2 1.5V20l-3.5-1-3.5 1v-1.5l2-1.5v-4l-7 2v-2l7-4V4c0-1 .5-2 1.5-2z"/></svg>',
+  out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>'
 };
+// profile picture: a photo saved in settings, or the initials of the name
+const initials = () => { const n = (settings.full_name || user?.email || 'P').replace(/\b(BIN|BINTI|BT|B)\b/g, ' ').trim().split(/\s+/); return ((n[0] || 'P')[0] + (n.length > 1 ? n[n.length - 1][0] : '')).toUpperCase(); };
+const avatar = (cls = '') => settings.photo ? `<img class="ava ${cls}" src="${esc(settings.photo)}" alt="">` : `<span class="ava ${cls}">${esc(initials())}</span>`;
+function curSummary() {
+  const st = checksList().map(c => checkState(c));
+  const over = st.filter(x => x.cls === 'over').length, soon = st.filter(x => x.cls === 'soon').length;
+  return { over, soon, cls: over ? 'over' : soon ? 'soon' : st.some(x => x.cls === 'ok') ? 'ok' : 'none', txt: over ? `${over} overdue` : soon ? `${soon} due soon` : 'All current' };
+}
+function openDrawer() {
+  closeDrawer();
+  const cs = curSummary(), r = curRoute();
+  const L = (h, ic, t, extra = '') => `<a href="#${h}" class="${r === h ? 'on' : ''}">${IC[ic]}<span>${t}</span>${extra}</a>`;
+  const d = document.createElement('div'); d.className = 'drawer-wrap'; d.id = 'drawer';
+  d.innerHTML = `<div class="drawer-bg" data-close></div><aside class="drawer" role="dialog" aria-label="Menu">
+    <div class="dhead"><label class="davaw" title="Change photo">${avatar('big')}${DEMO ? '' : '<input type="file" accept="image/*" id="photoIn" hidden><span class="dcam">Edit</span>'}</label>
+      <div><b>${esc(settings.rank ? settings.rank + ' ' + settings.full_name : (settings.full_name || (DEMO ? 'Demo pilot' : 'Your name')))}</b><small>${esc(settings.unit || '')}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
+    <nav class="dnav">
+      ${L('home', 'home', 'Home')}${L('log', 'log', 'Logbook')}${L('add', 'add', 'Add flight')}${L('stats', 'stats', 'Stats')}
+      <hr>
+      ${L('checks', 'cur', 'Currency', `<em class="dbadge ${cs.cls}">${cs.txt}</em>`)}${L('sim', 'sim', 'Simulator')}${L('summary', 'sum', 'Periodic summary')}
+      <hr>
+      ${L('print', 'print', 'Print PDF')}${L('scan', 'scan', 'Scan logbook')}
+      <hr>
+      ${L('settings', 'gear', 'Settings')}<a href="#settings" data-fleet>${IC.plane}<span>My aircraft</span></a>
+      ${DEMO ? '<a href="./">' + IC.out + '<span>Sign in / create account</span></a>' : '<button type="button" id="dOut">' + IC.out + '<span>Sign out</span></button>'}
+    </nav></aside>`;
+  document.body.appendChild(d); document.body.classList.add('noscroll');
+  requestAnimationFrame(() => d.classList.add('open'));
+  d.onclick = e => {
+    if (e.target.closest('[data-close]')) return closeDrawer();
+    const a = e.target.closest('a'); if (a) { if ('fleet' in a.dataset) ui.scrollTo = 'fleet'; closeDrawer(); if (a.getAttribute('href') === '#' + curRoute()) { e.preventDefault(); render(); scrollTo(0, 0); } }
+  };
+  const out = $('#dOut', d); if (out) out.onclick = async () => { closeDrawer(); await sb.auth.signOut(); };
+  const pin = $('#photoIn', d); if (pin) pin.onchange = async () => {
+    const f = pin.files[0]; if (!f) return;
+    try {
+      const img = await createImageBitmap(f), n = 192, c = document.createElement('canvas'); c.width = c.height = n;
+      const k = Math.min(img.width, img.height); c.getContext('2d').drawImage(img, (img.width - k) / 2, (img.height - k) / 2, k, k, 0, 0, n, n);
+      const ns = { ...settings, photo: c.toDataURL('image/jpeg', .82) }; await store.saveSettings(ns); settings = ns; writeCache();
+      toast('Photo saved'); shell(); render(); openDrawer();
+    } catch (err) { toast('Could not use that photo: ' + errMsg(err)); }
+  };
+}
+function closeDrawer() { const d = $('#drawer'); if (d) d.remove(); document.body.classList.remove('noscroll'); }
+addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 
 /* ================= auth ================= */
 function viewAuth(mode = 'login', note = '') {
@@ -316,12 +370,12 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Checks', sim: 'Simulator', scan: 'Scan logbook', settings: 'Settings' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', scan: 'Scan logbook', settings: 'Settings' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
-    <div class="bar"><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a><div class="who">${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
+    <div class="bar"><div class="barl"><button type="button" class="avabtn" id="avaBtn" aria-label="Open menu">${avatar()}</button><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a></div><div class="who">${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
     <nav class="tabs">${Object.entries(ROUTES).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
@@ -330,13 +384,14 @@ function shell() {
     <a href="#log" data-r="log">${IC.log}<span>Logbook</span></a>
     <a href="#add" data-r="add" class="add"><span class="ic">${IC.add}</span><span style="color:var(--blue2)">Add</span></a>
     <a href="#stats" data-r="stats">${IC.stats}<span>Stats</span></a>
-    <a href="#settings" data-r="settings">${IC.more}<span>More</span></a>
+    <button type="button" id="menuBtn" data-r="menu">${IC.menu}<span>Menu</span></button>
   </nav>`;
+  $('#avaBtn').onclick = openDrawer; $('#menuBtn').onclick = openDrawer;
 }
 function render() {
   if (!$('#main')) shell();
   const r = curRoute();
-  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || ((r === 'print' || r === 'scan' || r === 'summary' || r === 'checks' || r === 'sim') && a.dataset.r === 'settings' && a.closest('.bnav'))));
+  $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (!['home', 'log', 'add', 'stats'].includes(r) && a.dataset.r === 'menu')));
   const m = $('#main');
   ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, scan: viewScan, settings: viewSettings })[r](m);
 }
@@ -344,6 +399,7 @@ let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
 addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
 addEventListener('hashchange', () => {
   if (/[=&]/.test(location.hash)) return;
+  closeDrawer();
   const r = curRoute(), back = r === 'log' && prevRoute === 'add' && fromLog;
   if (r !== 'add') fromLog = false;
   if (prevRoute === 'log') logY = scrollY;
@@ -368,13 +424,20 @@ function colsChart(series, curKey) {
 }
 function viewHome(m) {
   const now = new Date(), key = now.getFullYear() + '-' + pad(now.getMonth() + 1), all = sorted();
-  const bf = bfTotals(), s = sumOf(all), grand = plus(bf, s);
+  const bf = bfTotals(), s = sumOf(all), grand = plus(bf, s), cs = curSummary();
   const d90 = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90));
   const mon = sumOf(all.filter(f => f.date.startsWith(key))), l90 = sumOf(all.filter(f => f.date >= d90)), yr = sumOf(all.filter(f => f.date.startsWith(String(now.getFullYear()))));
   const last = all[all.length - 1], days = last ? Math.round((parseD(today()) - parseD(last.date)) / 864e5) : null;
   m.innerHTML = `
-  <div class="head"><h1>${all.length ? h1(grand.t) + ' hrs' : 'Welcome'}</h1><a class="btn" href="#add">${IC.add.replace('<svg', '<svg width="18" height="18"')} Add flight</a></div>
-  <div class="btns" style="margin:-6px 0 14px"><a class="btn ghost" href="#scan">Scan old logbook pages</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#sim">Simulator</a></div>
+  <section class="hero">
+    <span class="hero-l">Total flying hours</span>
+    <b class="hero-n num">${h1(grand.t).split('.')[0]}<small>.${h1(grand.t).split('.')[1]}</small></b>
+    <a class="curpill" href="#checks"><i class="ckdot ${cs.cls}"></i>CURRENCY · ${esc(cs.txt.toUpperCase())}<span aria-hidden="true">→</span></a>
+    <div class="qa">
+      <a href="#add">${IC.add}<span>Add flight</span></a><a href="#checks">${IC.cur}<span>Currency</span></a>
+      <a href="#sim">${IC.sim}<span>Simulator</span></a><a href="#scan">${IC.scan}<span>Scan</span></a>
+    </div>
+  </section>
   <div class="stack">
     <div class="kpis">
       <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Total hours (C/F)</span></div>
@@ -394,7 +457,6 @@ function viewHome(m) {
         ${all.length ? '<a class="btn ghost" href="#log" style="margin-top:12px">Open logbook</a>' : ''}</div>
     </div>
     ${curAircraft(all)}
-    ${checksCard()}
     ${!all.length && !DEMO ? `<div class="card"><h2>Start here</h2><p>1. Go to <a href="#settings">Settings</a> and enter the <b>Totals brought forward</b> from your logbook.<br>2. Tap <a href="#add">Add flight</a> to log your first flight.<br>3. Have old pages? <a href="#scan">Scan them</a> from photos or a PDF, or import a CSV in <a href="#settings">Settings</a>.</p></div>` : ''}
   </div>`;
   bindRecent(m); bindFleet(m);
@@ -867,53 +929,74 @@ function checkState(c) {
   return { cls: 'ok', txt: mo >= 1 ? `${mo} month${mo === 1 ? '' : 's'} left` : `${days} days left`, days };
 }
 const dmy = v => v ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(2, 4)}` : '–';
-function checksCard() {
-  const l = checksList().map(c => ({ c, s: checkState(c) })).sort((a, b) => a.s.days - b.s.days);
-  const bad = l.filter(x => x.s.cls === 'over').length, soon = l.filter(x => x.s.cls === 'soon').length;
-  return `<div class="card"><div class="head" style="margin:0 0 6px"><h2 style="margin:0">Checks &amp; currency</h2><a class="btn ghost" href="#checks">Update</a></div>
-    ${bad || soon ? `<p class="hint" style="margin:0 0 6px">${bad ? `<b class="ckover">${bad} overdue</b>` : ''}${bad && soon ? ' · ' : ''}${soon ? `<b class="cksoon">${soon} due soon</b>` : ''}</p>` : ''}
-    <ul class="list cklist">${l.map(({ c, s }) => `<li><span><i class="ckdot ${s.cls}"></i>${esc(c.name)}<br><small>Due ${dmy(dueOf(c))}</small></span><span class="cktxt ${s.cls}">${s.txt}</span></li>`).join('')}</ul></div>`;
-}
+async function saveChecks(list) { const ns = { ...settings, checks: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
 function viewChecks(m) {
-  let cl = checksList().map(c => ({ ...c }));
-  m.innerHTML = `<div class="head"><h1>Checks &amp; currency</h1></div>
-  <p class="hint" style="margin-top:-6px">Enter the date each check was carried out (Date CX). The due date is worked out from how many months it stays valid; change it if your unit gives a different date.</p>
+  const list = checksList().map((c, i) => ({ c, i, s: checkState(c) })).sort((x, y) => x.s.days - y.s.days), cs = curSummary();
+  m.innerHTML = `<div class="head"><h1>Currency</h1><button class="btn ghost" type="button" id="ckNew">+ Add</button></div>
+  <div class="cursum">
+    <div class="${cs.over ? 'over' : ''}"><b class="num">${cs.over}</b><span>Overdue</span></div>
+    <div class="${cs.soon ? 'soon' : ''}"><b class="num">${cs.soon}</b><span>Due soon</span></div>
+    <div class="ok"><b class="num">${list.filter(x => x.s.cls === 'ok').length}</b><span>Current</span></div>
+  </div>
+  <div class="curgrid">${list.map(({ c, i, s }) => `<button type="button" class="curcard ${s.cls}" data-i="${i}">
+      <span class="cc-top"><b>${esc(c.name)}</b><span class="cktxt ${s.cls}">${s.txt}</span></span>
+      <span class="cc-due"><small>DUE</small>${dueOf(c) ? dLabel(dueOf(c)) : 'Not entered'}</span>
+      <span class="cc-bar"><i style="width:${barPct(c)}%"></i></span>
+      <span class="cc-foot"><span>Done ${dmy(c.done)}</span><span>${dueOf(c) ? '🔔 ' + remTxt(c).toLowerCase() : 'Tap to set up'}</span></span>
+    </button>`).join('') || '<div class="empty">No checks yet. Tap + Add.</div>'}</div>
+  <p class="hint" style="margin:6px 2px 16px">Tap a check to update it after you renew it.</p>
   <div class="card" id="pushCard" style="margin-bottom:14px"></div>
-  <div class="card"><div id="ckEd"></div>
-    <div class="btns" style="margin-top:12px"><button class="btn ghost" type="button" id="ckAdd">+ Add check</button><button class="btn" type="button" id="ckSave">Save checks</button><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>
-    <p class="hint" style="margin:8px 0 0">Add to calendar saves a calendar file. Open it to add the due date to Google Calendar or your iPhone calendar, with an alarm on your reminder day. Do it again after a check is renewed.</p></div>`;
+  <div class="btns"><button class="btn ghost" type="button" id="ckIcsAll">Add all to calendar</button></div>`;
   pushCard();
+  $$('.curcard', m).forEach(b => b.onclick = () => editCheck(+b.dataset.i, m));
+  $('#ckNew').onclick = () => editCheck(-1, m);
+  $('#ckIcsAll').onclick = () => { const l = checksList().filter(c => c.name && dueOf(c)); if (!l.length) return toast('Enter the Date CX first'); downloadIcs(l, 'avtr-checks.ics'); };
+}
+// how much of the validity period is used up (for the bar)
+function barPct(c) { const due = dueOf(c); if (!c.done || !due) return 0; const t = parseD(due) - parseD(c.done), u = parseD(today()) - parseD(c.done); return Math.max(0, Math.min(100, Math.round(u / t * 100))); }
+function editCheck(i, m) {
+  const all = checksList().map(c => ({ ...c })), isNew = i < 0, c = isNew ? { name: '', months: 12, done: '', due: '', rn: 1, ru: 'm' } : all[i];
+  const d = document.createElement('dialog'); d.className = 'sheet-d'; document.body.appendChild(d);
   const draw = () => {
-    $('#ckEd').innerHTML = cl.map((c, i) => { const s = checkState(c); return `<div class="ckrow" data-i="${i}">
-      <div class="ckname"><label for="ckn${i}">Subject</label><input id="ckn${i}" data-k="name" value="${esc(c.name)}" placeholder="E.G. AIRCREW MEDICAL"></div>
-      <div><label for="ckd${i}Btn">Date CX</label>${dateField('ckd' + i, c.done)}</div>
-      <div><label for="ckm${i}">Valid (months)</label><input id="ckm${i}" data-k="months" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}"></div>
-      <div><label for="ckv${i}Btn">Date due</label>${dateField('ckv' + i, dueOf(c))}</div>
-      <div class="ckrem"><label for="ckr${i}">Remind me</label><div class="ckremin"><input id="ckr${i}" data-k="rn" type="number" inputmode="numeric" min="0" max="365" value="${esc(c.rn ?? 1)}"><select data-k="ru" aria-label="Unit">${Object.entries(RU).map(([k, l]) => `<option value="${k}" ${(c.ru || 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">before</span></div></div>
-      <div class="ckst"><span class="cktxt ${s.cls}">${s.txt}${dueOf(c) && s.cls !== 'over' ? `<small class="hint"> · reminder ${dmy(remindOf(c))}</small>` : ''}</span><span class="btns" style="flex-wrap:nowrap">${dueOf(c) ? `<button type="button" class="chip" data-ics="${i}">Add to calendar</button>` : ''}<button type="button" class="chip" data-del="${i}" aria-label="Remove ${esc(c.name)}">✕</button></span></div></div>`; }).join('') || '<div class="empty">No checks. Add one.</div>';
+    const s = checkState(c), due = dueOf(c);
+    d.innerHTML = `<form method="dialog" class="ckform"><div class="head" style="margin:0 0 8px"><h2 style="margin:0">${isNew ? 'Add check' : esc(c.name)}</h2><button type="button" class="chip" data-x aria-label="Close">✕</button></div>
+      <label for="ekn">Subject</label><input id="ekn" value="${esc(c.name)}" placeholder="E.G. AIRCREW MEDICAL" required>
+      <div class="row"><div><label for="ekdBtn">Date CX (done)</label>${dateField('ekd', c.done)}</div><div><label for="ekm">Valid (months)</label><input id="ekm" type="number" inputmode="numeric" min="1" max="120" value="${esc(c.months || '')}"></div></div>
+      <label for="ekvBtn">Date due</label>${dateField('ekv', due)}
+      <p class="hint" style="margin:4px 0 10px">Worked out from Date CX and months valid. Change it if your unit gives a different date.</p>
+      <label for="ekr">Remind me</label><div class="ckremin"><input id="ekr" type="number" inputmode="numeric" min="0" max="365" value="${esc(c.rn ?? 1)}"><select id="eku" aria-label="Unit">${Object.entries(RU).map(([k, l]) => `<option value="${k}" ${(c.ru || 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">before due</span></div>
+      <p style="margin:12px 0" id="ekst"></p>
+      <div class="btns"><button class="btn" type="submit">Save</button><button type="button" class="btn ghost" data-ics>Add to calendar</button>${isNew ? '' : '<button type="button" class="btn danger" data-del>Delete</button>'}</div></form>`;
+    refresh();
+    $('#ekd', d).onchange = e => { c.done = e.target.value; c.due = ''; refresh(); };
+    $('#ekv', d).onchange = e => { if (busy) return; c.due = e.target.value === dueFrom(c.done, c.months) ? '' : e.target.value; refresh(); };
+    $('#ekm', d).oninput = e => { c.months = +e.target.value || ''; c.due = ''; refresh(); };
+    $('#ekr', d).oninput = e => { c.rn = Math.max(0, +e.target.value || 0); refresh(); };
+    $('#eku', d).onchange = e => { c.ru = e.target.value; refresh(); };
   };
-  draw();
-  const row = e => { const r = e.target.closest('[data-i]'); return r ? [r, cl[+r.dataset.i]] : []; };
-  $('#ckEd').addEventListener('change', e => {
-    const [r, c] = row(e); if (!c) return; const id = e.target.id || '';
-    if (id.startsWith('ckd')) { c.done = e.target.value; c.due = ''; draw(); }
-    else if (id.startsWith('ckv')) { c.due = e.target.value === dueFrom(c.done, c.months) ? '' : e.target.value; draw(); }
-    else if (e.target.dataset.k === 'months') { c.months = +e.target.value || ''; c.due = ''; draw(); }
-    else if (e.target.dataset.k === 'rn') { c.rn = Math.max(0, +e.target.value || 0); draw(); }
-    else if (e.target.dataset.k === 'ru') { c.ru = e.target.value; draw(); }
-  });
-  $('#ckEd').addEventListener('input', e => { const [, c] = row(e); if (c && e.target.dataset.k === 'name') c.name = e.target.value.toUpperCase(); });
-  $('#ckEd').onclick = e => {
-    const b = e.target.closest('[data-del]'); if (b) { cl.splice(+b.dataset.del, 1); draw(); return; }
-    const k = e.target.closest('[data-ics]'); if (k) { const c = cl[+k.dataset.ics]; downloadIcs([c], c.name.replace(/[^A-Z0-9]+/gi, '-').toLowerCase() + '-due.ics'); }
+  // update only the due date and the status line, so a field being typed in is never replaced
+  let busy = false;
+  const refresh = () => {
+    const due = dueOf(c), s = checkState(c), v = $('#ekv', d);
+    if (v.value !== due) { busy = true; v.value = due; $('#ekvBtn span', d).textContent = dLabel(due); busy = false; }
+    $('#ekst', d).innerHTML = `<span class="cktxt ${s.cls}">${s.txt}</span>${due ? ` <span class="hint">· reminder on ${dmy(remindOf(c))}</span>` : ''}`;
+    const ics = $('[data-ics]', d); if (ics) ics.hidden = !due;
   };
-  $('#ckIcsAll').onclick = () => { const l = cl.filter(c => c.name && dueOf(c)); if (!l.length) return toast('Enter the Date CX first'); downloadIcs(l, 'avtr-checks.ics'); };
-  $('#ckAdd').onclick = () => { cl.push({ name: '', months: 12, done: '', due: '', rn: 1, ru: 'm' }); draw(); $(`#ckn${cl.length - 1}`).focus(); };
-  $('#ckSave').onclick = async () => {
-    const clean = cl.map(c => ({ name: (c.name || '').trim().toUpperCase(), months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm' })).filter(c => c.name);
-    const ns = { ...settings, checks: clean };
-    try { await store.saveSettings(ns); settings = ns; writeCache(); cl = clean.map(c => ({ ...c })); draw(); toast('Checks saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
+  const keep = () => { const n = $('#ekn', d); if (n) c.name = n.value.trim().toUpperCase(); };
+  const close = () => { d.close(); d.remove(); };
+  d.onclick = async e => {
+    if (e.target === d || e.target.closest('[data-x]')) return close();
+    if (e.target.closest('[data-ics]')) { keep(); downloadIcs([c], (c.name || 'check').replace(/[^A-Z0-9]+/gi, '-').toLowerCase() + '-due.ics'); }
+    if (e.target.closest('[data-del]')) { if (!confirm(`Delete ${c.name}?`)) return; all.splice(i, 1); try { await saveChecks(all); close(); toast('Deleted'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); } }
   };
+  d.onsubmit = async e => {
+    e.preventDefault(); keep(); if (!c.name) return toast('Enter the subject');
+    const clean = { name: c.name, months: +c.months || '', done: c.done || '', due: c.due || '', rn: +(c.rn ?? 1) || 0, ru: c.ru || 'm' };
+    if (isNew) all.push(clean); else all[i] = clean;
+    try { await saveChecks(all); close(); toast('Saved'); viewChecks(m); } catch (err) { toast('Failed: ' + errMsg(err)); }
+  };
+  d.addEventListener('cancel', () => setTimeout(() => d.remove(), 0));
+  draw(); d.showModal();
 }
 
 /* ---- phone notifications (Web Push from the push-reminders function, every day 09:00 Malaysia time) ---- */
@@ -1208,7 +1291,7 @@ function viewSettings(m) {
           <div class="btns"><label class="btn ghost" for="imp" style="color:var(--blue2)">Import CSV</label><input type="file" id="imp" accept=".csv,.txt,text/csv" hidden>
           <button class="btn ghost" id="expCsv">Export CSV</button><button class="btn ghost" id="expJson">Backup JSON</button></div></div>
         <div class="card"><h2>Account</h2><p class="hint">${DEMO ? 'Demo mode: data is kept in this browser only.' : 'Signed in as ' + esc(user?.email)}</p>
-          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#summary">Periodic summary</a><a class="btn ghost" href="#checks">Checks &amp; currency</a><a class="btn ghost" href="#sim">Simulator</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
+          <div class="btns"><a class="btn ghost" href="#scan">Scan logbook</a><a class="btn ghost" href="#print">Print PDF</a><a class="btn ghost" href="#summary">Periodic summary</a><a class="btn ghost" href="#checks">Currency</a><a class="btn ghost" href="#sim">Simulator</a>${DEMO ? '<a class="btn" href="./">Sign in / create account</a><button class="btn danger" id="resetDemo">Reset demo</button>' : '<button class="btn danger" id="out">Sign out</button>'}</div></div>
       </div>
     </div>
     <div class="card" id="fleet"><h2>My aircraft</h2>
