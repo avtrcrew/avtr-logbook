@@ -282,7 +282,7 @@ function openCal(id) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-date-for]'); if (b) openCal(b.dataset.dateFor); });
 
 /* ================= data layers ================= */
-const FIELDS = ['date','ac_type','tail','captain','copilot','callsign','route','role','d1','d2','dd','n1','n2','nd','cap','sim','act','approaches','ldg_day','ldg_night','remarks'];
+const FIELDS = ['date','ac_type','tail','captain','copilot','callsign','route','role','duty','sortie','d1','d2','dd','n1','n2','nd','cap','sim','act','approaches','ldg_day','ldg_night','remarks'];
 const norm = r => { const o = { ...r }; ['d1','d2','dd','n1','n2','nd','cap','sim','act'].forEach(k => o[k] = +o[k] || 0); o.approaches = Array.isArray(o.approaches) ? o.approaches : []; return o; };
 const pick = f => { const o = {}; FIELDS.forEach(k => o[k] = f[k]); return o; };
 
@@ -425,7 +425,13 @@ function openDrawer() {
 // Crew roles. Each role will get its own logbook layout; pilot is the one built so far.
 const CREW = { pilot: 'Pilot', navigator: 'Navigator', fe: 'Flight Engineer', lm: 'Loadmaster', steward: 'Air Stewardess / Steward' };
 const crewRole = () => CREW[settings.crew_role] ? settings.crew_role : 'pilot';
-const crewReady = r => r === 'pilot'; // other layouts are added when their logbook pages are supplied
+const crewReady = () => true;
+// Navigator, flight engineer, loadmaster and air steward(ess) use the aircrew logbook (Section 3):
+// Pilot, Aircrew duty, Flight details, Day (1), Night (2), Total (3). Hours are kept in d1 (day) and n1 (night), role 'c'.
+const crewMode = () => crewRole() !== 'pilot';
+const DUTY_OF = { navigator: 'NAV', fe: 'FE', lm: 'LM', steward: 'AS' };
+const DUTIES = ['NAV', 'FE', 'LM', 'AS'];
+const dayH = f => r1(tot(f) - night(f));
 async function loadAcPhoto(file) { // longest side 640 px, as taken (not cropped): shown filling its frame
   const { src, w, h, done } = await readImage(file), k = Math.min(1, 640 / Math.max(w, h)), c = document.createElement('canvas');
   c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); done();
@@ -570,6 +576,7 @@ function viewHome(m) {
   const d90 = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90));
   const mon = sumOf(all.filter(f => f.date.startsWith(key))), l90 = sumOf(all.filter(f => f.date >= d90)), yr = sumOf(all.filter(f => f.date.startsWith(String(now.getFullYear()))));
   const last = all[all.length - 1], days = last ? Math.round((parseD(today()) - parseD(last.date)) / 864e5) : null;
+  const curT = last ? sumOf(all.filter(f => f.ac_type === last.ac_type)).t : 0;
   m.innerHTML = `
   ${trialBanner()}
   <section class="hero">
@@ -583,16 +590,18 @@ function viewHome(m) {
   </section>
   <div class="stack">
     <div class="kpis">
-      <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Total hours (C/F)</span></div>
+      <div class="kpi hero"><b class="num">${h1(grand.t)}</b><span>Total hours · all aircraft</span></div>
+      <div class="kpi"><b class="num">${h1(curT)}</b><span>${last ? esc(last.ac_type) + ' · current aircraft' : 'Current aircraft'}</span></div>
       <div class="kpi"><b class="num">${h1(mon.t)}</b><span>${MON[now.getMonth()]} · ${mon.n} sorties</span></div>
       <div class="kpi"><b class="num">${h1(l90.t)}</b><span>Last 90 days</span></div>
       <div class="kpi"><b class="num">${h1(yr.t)}</b><span>Year ${now.getFullYear()}</span></div>
+      <div class="kpi"><b class="num">${all.length}</b><span>Sorties logged</span></div>
     </div>
     <div class="grid2">
       <div class="card"><h2>Flying hours, last 12 months</h2>${colsChart(monthSeries(all, key, 12), key)}
         <div class="row" style="margin:16px 0 0">
           <div><span class="hint">Night (all time)</span><br><b class="num">${h1(grand.n1 + grand.n2 + grand.nd)}</b></div>
-          <div><span class="hint">Instrument sim + act</span><br><b class="num">${h1(grand.sim + grand.act)}</b></div>
+          ${crewMode() ? `<div><span class="hint">Day (all time)</span><br><b class="num">${h1(grand.t - grand.n1 - grand.n2 - grand.nd)}</b></div>` : `<div><span class="hint">Instrument sim + act</span><br><b class="num">${h1(grand.sim + grand.act)}</b></div>`}
           <div><span class="hint">Last flight</span><br><b class="num">${days === null ? '–' : days === 0 ? 'Today' : days + ' days ago'}</b></div>
         </div>
       </div>
@@ -627,6 +636,7 @@ function openEdit(id) { editId = id; fromLog = curRoute() === 'log'; go('add'); 
 
 /* ================= add / edit ================= */
 function viewAdd(m) {
+  if (crewMode()) return viewAddCrew(m);
   const f = editId ? flights.find(x => x.id === editId) : null;
   if (editId && !f) editId = null;
   const last = sorted().slice(-1)[0];
@@ -701,6 +711,40 @@ function viewAdd(m) {
   ${['dl1','dl2','dl3','dl4','dl5'].map((id, i) => `<datalist id="${id}">${lists.dl[i].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`).join('')}`;
   setRole(role); drawApps();
   const form = $('#ff');
+  bindAddCommon(m, f, v);
+  form.oninput = preview;
+  // 1st Pilot: you are the captain, so Captain = SELF and the other pilot moves to Co-pilot. 2nd Pilot / Dual: the reverse.
+  const crewFor = r => {
+    const cp = $('#captain'), co = $('#copilot'), c = cp.value.trim().toUpperCase(), o = co.value.trim().toUpperCase();
+    if (r === '1' && c !== 'SELF') { cp.value = 'SELF'; co.value = c || (o === 'SELF' ? '' : o); }
+    else if ((r === '2' || r === '3') && c === 'SELF') { cp.value = o === 'SELF' ? '' : o; co.value = 'SELF'; }
+  };
+  $('#role').onclick = e => { const b = e.target.closest('button'); if (b) { if (b.dataset.r !== role) crewFor(b.dataset.r); setRole(b.dataset.r); } };
+  $('#appBtns').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = apps.find(x => x.t === b.dataset.a); a ? a.n++ : apps.push({ t: b.dataset.a, n: 1 }); drawApps(); };
+  $('#appList').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = apps[+b.dataset.i]; if (--a.n <= 0) apps.splice(+b.dataset.i, 1); drawApps(); };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const c = computeCols();
+    if (!COLS.some(k => c[k] > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
+    const up = id => $('#' + id).value.trim().toUpperCase();
+    $('#tail').value = padTail($('#tail').value);
+    if (role === '1' && !$('#captain').value.trim()) $('#captain').value = 'SELF';
+    const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
+    if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
+    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim().toUpperCase() };
+    const btn = $('#save'); btn.disabled = true;
+    try {
+      const saved = await store.save(rec);
+      if (!editId) { ui.lastDate = rec.date; saveUi(); }
+      const i = flights.findIndex(x => x.id === saved.id); if (i >= 0) flights[i] = saved; else flights.push(saved);
+      writeCache();
+      toast(editId ? 'Changes saved' : 'Flight saved ✓');
+      const wasEdit = !!editId; editId = null;
+      if (wasEdit) go('log'); else { render(); scrollTo(0, 0); }
+    } catch (err) { toast('Could not save: ' + errMsg(err)); btn.disabled = false; }
+  };
+}
+function bindAddCommon(m, f, v) {
   // The date stays as you last picked it (handy when filling in old flights); a note shows when it is not today.
   const dateNote = () => { const d = $('#date').value, n = $('#dateNote'); n.innerHTML = !editId && d && d !== today() ? `Kept from your last entry · <button type="button" class="linkbtn" id="dToday">Use today</button>` : ''; const t = $('#dToday'); if (t) t.onclick = () => setDateField('date', today()); };
   $('#date').addEventListener('change', () => { if (!editId) { ui.lastDate = $('#date').value; saveUi(); } dateNote(); });
@@ -725,16 +769,6 @@ function viewAdd(m) {
   $('#tails').onclick = e => { const b = e.target.closest('[data-tail]'); if (b) { $('#tail').value = b.dataset.tail; preview(); } };
   $('#tail').addEventListener('input', () => { const t = guessType($('#tail').value, $('#ac_type').value); if (t && t !== $('#ac_type').value) pickType(t, true); });
   pickType(v.ac_type, true);
-  form.oninput = preview;
-  // 1st Pilot: you are the captain, so Captain = SELF and the other pilot moves to Co-pilot. 2nd Pilot / Dual: the reverse.
-  const crewFor = r => {
-    const cp = $('#captain'), co = $('#copilot'), c = cp.value.trim().toUpperCase(), o = co.value.trim().toUpperCase();
-    if (r === '1' && c !== 'SELF') { cp.value = 'SELF'; co.value = c || (o === 'SELF' ? '' : o); }
-    else if ((r === '2' || r === '3') && c === 'SELF') { cp.value = o === 'SELF' ? '' : o; co.value = 'SELF'; }
-  };
-  $('#role').onclick = e => { const b = e.target.closest('button'); if (b) { if (b.dataset.r !== role) crewFor(b.dataset.r); setRole(b.dataset.r); } };
-  $('#appBtns').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = apps.find(x => x.t === b.dataset.a); a ? a.n++ : apps.push({ t: b.dataset.a, n: 1 }); drawApps(); };
-  $('#appList').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = apps[+b.dataset.i]; if (--a.n <= 0) apps.splice(+b.dataset.i, 1); drawApps(); };
   $('#stations').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const r = $('#route'), p = r.value.trim().split('-').filter(Boolean); b.dataset.s === '⌫' ? p.pop() : p.push(b.dataset.s); r.value = p.join('-'); preview(); };
   if (f) {
     let armed = 0;
@@ -744,16 +778,84 @@ function viewAdd(m) {
     };
     $('#dup').onclick = () => { editId = null; setDateField('date', ui.lastDate || today()); $('#save').textContent = 'Save flight'; $('#dup').remove(); $('#del').remove(); $('h1', m).textContent = 'Add flight (copy)'; preview(); };
   }
+}
+function suggestions() {
+  const u = k => { const c = {}; flights.forEach(f => { const v = (f[k] || '').trim(); if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, 50); };
+  const cnt = {}; flights.forEach(f => (f.route || '').split(/[-\s]+/).filter(Boolean).forEach(s => cnt[s] = (cnt[s] || 0) + 1));
+  return {
+    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || BASE.indexOf(a) - BASE.indexOf(b)), ...BASE])].slice(0, 4), // the 4 you use most
+    dl: [[...new Set([...u('ac_type'), ...fleet().map(a => a.type)])], u('tail'), u('captain'), [...new Set([...u('copilot'), 'SELF'])], u('callsign'), [...new Set([...u('duty'), ...DUTIES])], u('sortie')], top: k => u(k).slice(0, 6)
+  };
+}
+function viewAddCrew(m) {
+  const f = editId ? flights.find(x => x.id === editId) : null;
+  if (editId && !f) editId = null;
+  const last = sorted().slice(-1)[0], pt = !f && ui.pickType; ui.pickType = '';
+  const lastOf = t => sorted().filter(x => x.ac_type === t).slice(-1)[0];
+  const v = f || { date: ui.lastDate || today(), ac_type: pt || last?.ac_type || fleet()[0].type, tail: (pt ? lastOf(pt)?.tail || fleetOf(pt)?.reg : last?.tail) || '', duty: last?.duty || DUTY_OF[crewRole()] || '' };
+  const picks = [...fleet(), ...(v.ac_type && !fleetOf(v.ac_type) ? [{ type: v.ac_type, reg: '', sil: 'c130' }] : [])];
+  const lists = suggestions(), duties = [...new Set([DUTY_OF[crewRole()], ...lists.dl[5]].filter(Boolean))].slice(0, 6), codes = lists.top('sortie');
+  m.innerHTML = `
+  <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
+  ${canWrite() ? '' : trialBanner()}
+  <div class="grid2">
+  <form class="card" id="ff" autocomplete="off">
+    <div class="row"><div><label for="dateBtn">Date</label>${dateField('date', v.date)}<div class="hint" id="dateNote" style="margin-top:4px"></div></div></div>
+    <div class="acsel">
+      <div class="acpic" id="acPic" aria-hidden="true"></div>
+      <div class="acf">
+        <div><label for="ac_type">Aircraft type &amp; Mk.</label><select id="ac_type">${picks.map(a => `<option value="${esc(a.type)}" ${a.type === v.ac_type ? 'selected' : ''}>${esc(a.type)}</option>`).join('')}<option value="__add">+ Add another aircraft…</option></select></div>
+        <div><label for="tail">Aircraft no.</label><input id="tail" list="dl2" placeholder="${esc(fleetOf(v.ac_type)?.reg || 'M30-')}01" required value="${esc(v.tail)}" autocapitalize="characters"></div>
+      </div>
+    </div>
+    <div class="chips" id="tails" style="margin:-4px 0 12px"></div>
+    <div class="row">
+      <div><label for="captain">Pilot</label><input id="captain" list="dl3" placeholder="MEJ … TUDM" value="${esc(v.captain)}"></div>
+      <div><label for="duty">Aircrew duty</label><input id="duty" list="dl6" placeholder="NAV" value="${esc(v.duty || '')}"></div>
+    </div>
+    <div class="chips" id="dutyC" style="margin:-4px 0 12px">${duties.map(d => `<button type="button" class="chip" data-v="${esc(d)}">${esc(d)}</button>`).join('')}</div>
+    <h3 style="margin:4px 0 8px">Flight details</h3>
+    <div class="row">
+      <div><label for="callsign">Callsign</label><input id="callsign" list="dl5" placeholder="MEGA 06" value="${esc(v.callsign)}"></div>
+      <div style="grid-column:span 2"><label for="route">Route</label><input id="route" placeholder="SZB-KUA-SZB" value="${esc(v.route)}"></div>
+    </div>
+    <div class="chips" id="stations" style="margin:-4px 0 12px">${lists.stations.map(x => `<button type="button" class="chip" data-s="${esc(x)}">${esc(x)}</button>`).join('')}<button type="button" class="chip" data-s="⌫">⌫ BACK</button></div>
+    <div class="row"><div><label for="sortie">Sortie code</label><input id="sortie" list="dl7" placeholder="MCT" value="${esc(v.sortie || '')}"></div></div>
+    ${codes.length ? `<div class="chips" id="codeC" style="margin:-4px 0 12px">${codes.map(d => `<button type="button" class="chip" data-v="${esc(d)}">${esc(d)}</button>`).join('')}</div>` : ''}
+    <div class="zone">
+      <h3>Flight time</h3>
+      <div class="row">
+        <div><label for="tot">Total (3)</label><input id="tot" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? h1(tot(f)) : ''}"></div>
+        <div><label for="night">Of which night (2)</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(night(f)) : ''}"></div>
+      </div>
+      <p class="hint" id="dayNote" style="margin:0"></p>
+    </div>
+    <div class="row"><div><label for="remarks">Remarks (not printed)</label><input id="remarks" value="${esc(v.remarks)}"></div></div>
+    <div class="btns">
+      <button class="btn" type="submit" id="save">${f ? 'Save changes' : 'Save flight'}</button>
+      <a class="btn ghost" href="#${f ? 'log' : 'home'}">Cancel</a>
+      ${f ? '<button class="btn danger" type="button" id="del">Delete</button>' : ''}
+    </div>
+  </form>
+  <div class="card" style="position:sticky;top:12px"><h2>Write it in your book like this</h2><div class="scroll"><table id="prev"></table></div><p class="hint">Same order as your aircrew logbook (Section 3).</p></div>
+  </div>
+  ${['dl1','dl2','dl3','dl4','dl5','dl6','dl7'].map((id, i) => `<datalist id="${id}">${lists.dl[i].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`).join('')}`;
+  const form = $('#ff');
+  bindAddCommon(m, f, v);
+  form.oninput = preview;
+  const chipTo = (box, id) => { const el = $(box); if (el) el.onclick = e => { const b = e.target.closest('[data-v]'); if (b) { $(id).value = b.dataset.v; preview(); } }; };
+  chipTo('#dutyC', '#duty'); chipTo('#codeC', '#sortie');
+  preview();
   form.onsubmit = async e => {
     e.preventDefault();
-    const c = computeCols();
-    if (!COLS.some(k => c[k] > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
+    const t = r1($('#tot').value), n = Math.min(r1($('#night').value), t);
+    if (!(t > 0)) { toast('Enter the flight time'); $('#tot').focus(); return; }
     const up = id => $('#' + id).value.trim().toUpperCase();
     $('#tail').value = padTail($('#tail').value);
-    if (role === '1' && !$('#captain').value.trim()) $('#captain').value = 'SELF';
     const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
     if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
-    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: up('copilot'), callsign: up('callsign'), route: up('route'), role, ...c, cap: r1($('#cap').value), sim: r1($('#sim').value), act: r1($('#act').value), approaches: apps.map(a => ({ t: a.t, n: a.n })), ldg_day: parseInt($('#ldg_day').value) || 0, ldg_night: parseInt($('#ldg_night').value) || 0, remarks: $('#remarks').value.trim().toUpperCase() };
+    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: '', duty: up('duty'), callsign: up('callsign'), route: up('route'), sortie: up('sortie'), role: 'c',
+      d1: r1(t - n), d2: 0, dd: 0, n1: n, n2: 0, nd: 0, cap: 0, sim: 0, act: 0, approaches: [], ldg_day: 0, ldg_night: 0, remarks: $('#remarks').value.trim() };
     const btn = $('#save'); btn.disabled = true;
     try {
       const saved = await store.save(rec);
@@ -766,13 +868,13 @@ function viewAdd(m) {
     } catch (err) { toast('Could not save: ' + errMsg(err)); btn.disabled = false; }
   };
 }
-function suggestions() {
-  const u = k => { const c = {}; flights.forEach(f => { const v = (f[k] || '').trim(); if (v) c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a]).slice(0, 50); };
-  const cnt = {}; flights.forEach(f => (f.route || '').split(/[-\s]+/).filter(Boolean).forEach(s => cnt[s] = (cnt[s] || 0) + 1));
-  return {
-    stations: [...new Set([...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || BASE.indexOf(a) - BASE.indexOf(b)), ...BASE])].slice(0, 4), // the 4 you use most
-    dl: [[...new Set([...u('ac_type'), ...fleet().map(a => a.type)])], u('tail'), u('captain'), [...new Set([...u('copilot'), 'SELF'])], u('callsign')]
-  };
+function previewCrew() {
+  const t = r1($('#tot').value), n = Math.min(r1($('#night').value), t), dt = ($('#date').value || '--').split('-');
+  const up = id => esc($('#' + id).value.trim().toUpperCase()), dn = $('#dayNote');
+  if (dn) dn.textContent = t ? `Day (1) ${f1(r1(t - n)) || '0.0'} · Night (2) ${f1(n) || '–'} · Total (3) ${h1(t)}` : '';
+  const cells = [['Month', dt[1] ? MON[+dt[1] - 1] : ''], ['Date', esc(dt[2])], ['Type &amp; Mk.', up('ac_type')], ['No.', up('tail')], ['Pilot', up('captain')], ['Aircrew duty', up('duty')],
+    ['Flight details', [up('callsign'), up('route'), up('sortie')].filter(Boolean).join(' · ')], ['Day (1)', f1(r1(t - n))], ['Night (2)', f1(n)], ['Total (3)', t ? '<b>' + h1(t) + '</b>' : '']];
+  $('#prev').innerHTML = cells.map(([h, v]) => `<tr><th style="text-align:left">${h}</th><td class="l">${v || '<span class="hint">–</span>'}</td></tr>`).join('');
 }
 function computeCols() {
   const c = {};
@@ -790,6 +892,7 @@ function setRole(r) {
 }
 function drawApps() { $('#appList').innerHTML = apps.map((a, i) => `<button type="button" class="chip on" data-i="${i}">${esc(a.t)} × ${a.n} ✕</button>`).join(''); preview(); }
 function preview() {
+  if (crewMode()) return previewCrew();
   const c = computeCols(), t = r1(COLS.reduce((a, k) => a + c[k], 0)), dt = ($('#date').value || '--').split('-');
   const up = id => esc($('#' + id).value.trim().toUpperCase());
   const duty = [up('callsign'), $('#route').value.trim() ? '(' + up('route') + ')' : ''].filter(Boolean).join(' ');
@@ -800,12 +903,17 @@ function preview() {
 }
 
 /* ================= log (book view) ================= */
-const HEAD = `<tr><th rowspan="2">Month</th><th rowspan="2">Date</th><th rowspan="2">Type</th><th rowspan="2">No.</th><th rowspan="2">Captain / 1st Pilot</th><th rowspan="2">Co-pilot</th><th rowspan="2">Duty</th><th colspan="3">Day flying</th><th colspan="3">Night flying</th><th rowspan="2">Total<br>(7)</th><th rowspan="2">Capt<br>(8)</th><th rowspan="2">Sim<br>(9)</th><th rowspan="2">Act<br>(10)</th><th rowspan="2">Type<br>(11)</th><th rowspan="2">No<br>(12)</th></tr><tr>${COLN.map((c, i) => `<th>${c}<br>(${i + 1})</th>`).join('')}</tr>`;
+const HEAD_P = `<tr><th rowspan="2">Month</th><th rowspan="2">Date</th><th rowspan="2">Type</th><th rowspan="2">No.</th><th rowspan="2">Captain / 1st Pilot</th><th rowspan="2">Co-pilot</th><th rowspan="2">Duty</th><th colspan="3">Day flying</th><th colspan="3">Night flying</th><th rowspan="2">Total<br>(7)</th><th rowspan="2">Capt<br>(8)</th><th rowspan="2">Sim<br>(9)</th><th rowspan="2">Act<br>(10)</th><th rowspan="2">Type<br>(11)</th><th rowspan="2">No<br>(12)</th></tr><tr>${COLN.map((c, i) => `<th>${c}<br>(${i + 1})</th>`).join('')}</tr>`;
+const HEAD_C = `<tr><th rowspan="2">Month</th><th rowspan="2">Date</th><th rowspan="2">Type &amp; Mk.</th><th rowspan="2">No.</th><th rowspan="2">Pilot</th><th rowspan="2">Aircrew duty</th><th colspan="3">Flight details</th><th rowspan="2">Day<br>(1)</th><th rowspan="2">Night<br>(2)</th><th rowspan="2">Total<br>(3)</th><th rowspan="2">(4)</th></tr><tr><th>Callsign</th><th>Route</th><th>Code</th></tr>`;
+const head = () => crewMode() ? HEAD_C : HEAD_P;
+const sumDN = s => { const n = (s.n1 || 0) + (s.n2 || 0) + (s.nd || 0); return [f1(r1(s.t - n)), f1(r1(n)), h1(s.t)]; };
 function rowHtml(f) {
+  if (crewMode()) { const d = f.date.split('-');
+    return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.duty || '')}</td><td class="l">${esc(f.callsign)}</td><td class="l">${esc(f.route)}</td><td>${esc(f.sortie || '')}</td><td>${f1(dayH(f))}</td><td>${f1(night(f))}</td><td><b>${f1(tot(f))}</b></td><td></td></tr>`; }
   const d = f.date.split('-'), duty = [f.callsign, f.route ? '(' + f.route + ')' : ''].filter(Boolean).join(' ');
   return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.copilot)}</td><td class="l">${esc(duty)}</td>${COLS.map(k => `<td>${f1(f[k])}</td>`).join('')}<td><b>${f1(tot(f))}</b></td><td>${f1(f.cap)}</td><td>${f1(f.sim)}</td><td>${f1(f.act)}</td><td>${esc((f.approaches || []).map(a => a.t).join(', '))}</td><td>${esc((f.approaches || []).map(a => pad(a.n)).join(', '))}</td></tr>`;
 }
-const totRow = (cls, label, s, extra = '') => `<tr class="${cls}"><td colspan="7" class="l">${label}</td>${COLS.map(k => `<td>${f1(s[k])}</td>`).join('')}<td>${h1(s.t)}</td><td>${f1(s.cap)}</td><td>${f1(s.sim)}</td><td>${f1(s.act)}</td><td colspan="2">${esc(extra)}</td></tr>`;
+const totRow = (cls, label, s, extra = '') => crewMode() ? `<tr class="${cls}"><td colspan="9" class="l">${label}</td>${sumDN(s).map(v => `<td>${v}</td>`).join('')}<td></td></tr>` : `<tr class="${cls}"><td colspan="7" class="l">${label}</td>${COLS.map(k => `<td>${f1(s[k])}</td>`).join('')}<td>${h1(s.t)}</td><td>${f1(s.cap)}</td><td>${f1(s.sim)}</td><td>${f1(s.act)}</td><td colspan="2">${esc(extra)}</td></tr>`;
 function viewLog(m) {
   const all = sorted(), yrs = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
   if (!yrs.includes(ui.year)) ui.year = yrs[0] || '';
@@ -823,9 +931,9 @@ function viewLog(m) {
     Object.keys(months).sort().forEach(k => {
       const list = months[k], s = sumOf(list), bf = { ...run }; Object.assign(run, plus(run, s));
       if (ui.year !== '*' && k.slice(0, 4) !== ui.year) return;
-      const shown = q ? list.filter(f => [f.captain, f.tail, f.route, f.callsign, f.copilot, f.remarks].join(' ').toUpperCase().includes(q)) : list;
+      const shown = q ? list.filter(f => [f.captain, f.tail, f.route, f.callsign, f.copilot, f.duty, f.sortie, f.remarks].join(' ').toUpperCase().includes(q)) : list;
       if (q && !shown.length) return;
-      html = `<div class="month" id="m-${k}" data-k="${k}"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sorties · ${h1(s.t)} hrs · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${HEAD}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Summary for ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
+      html = `<div class="month" id="m-${k}" data-k="${k}"><h3><span>${monLabel(k)}</span><span class="hint">${s.n} sorties · ${h1(s.t)} hrs · ${esc([...s.types].join(', '))}</span></h3><div class="scroll"><table>${head()}${q ? '' : totRow('bf', 'Totals brought forward', bf)}${shown.map(rowHtml).join('')}${q ? '' : totRow('sum', 'Summary for ' + MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4), s, appsTxt(s.apps)) + totRow('bf', 'Totals carried forward', run)}</table></div></div>` + html;
     });
     $('#book').innerHTML = html || '<div class="empty">No matches.</div>';
     bindRecent($('#book'));
@@ -884,18 +992,18 @@ function viewStats(m) {
       <div class="kpi hero"><b class="num">${h1(s.t)}</b><span>Hours in period</span></div>
       <div class="kpi"><b class="num">${s.n}</b><span>Sorties · avg ${s.n ? h1(s.t / s.n) : '0.0'} hrs</span></div>
       <div class="kpi"><b class="num">${h1(nightT)}</b><span>Night · ${s.t ? Math.round(nightT / s.t * 100) : 0}%</span></div>
-      <div class="kpi"><b class="num">${h1(s.sim + s.act)}</b><span>Instrument · ${Object.values(s.apps).reduce((x, y) => x + y, 0)} approaches</span></div>
+      ${crewMode() ? `<div class="kpi"><b class="num">${h1(s.t - nightT)}</b><span>Day</span></div>` : `<div class="kpi"><b class="num">${h1(s.sim + s.act)}</b><span>Instrument · ${Object.values(s.apps).reduce((x, y) => x + y, 0)} approaches</span></div>`}
     </div>
     <div class="card"><h2>${spanM <= 24 ? 'Hours by month' : 'Hours by year'}</h2>${spanM <= 24 ? colsChart(monthSeries(list, lastK, Math.max(6, Math.min(24, spanM))), today().slice(0, 7)) : colsChartYears(years)}</div>
-    <div class="card"><h2>Role</h2><div class="split">${roleT.map(([l, v, c]) => `<i style="width:${s.t ? v / s.t * 100 : 0}%;background:${c}" title="${l}"></i>`).join('')}</div>
+    ${crewMode() ? '' : `<div class="card"><h2>Role</h2><div class="split">${roleT.map(([l, v, c]) => `<i style="width:${s.t ? v / s.t * 100 : 0}%;background:${c}" title="${l}"></i>`).join('')}</div>`}
       <div class="row" style="margin:10px 0 0">${roleT.map(([l, v, c]) => `<div><span class="hint"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c}"></span> ${l}</span><br><b class="num">${h1(v)}</b> <span class="hint">hrs</span></div>`).join('')}<div><span class="hint">Landings day / night</span><br><b class="num">${s.ldd} / ${s.ldn}</b></div></div></div>
     <div class="card"><h2>Hours by aircraft type</h2>${historyList(typeHistory(list))}</div>
     <div class="grid3">
       <div class="card"><h3>Hours by aircraft no.</h3>${hbars(by(f => f.tail), 'h')}</div>
-      <div class="card"><h3>Hours with captain</h3>${hbars(by(f => f.captain), 'h')}</div>
+      <div class="card"><h3>Hours with ${crewMode() ? 'pilot' : 'captain'}</h3>${hbars(by(f => f.captain), 'h')}</div>
       <div class="card"><h3>Most visited stations (sorties)</h3>${hbars(st)}</div>
       <div class="card"><h3>Hours by callsign</h3>${hbars(by(f => (f.callsign || '').split(' ')[0]), 'h')}</div>
-      <div class="card"><h3>Approaches by type</h3>${hbars(s.apps)}</div>
+      ${crewMode() ? `<div class="card"><h3>Hours by duty</h3>${hbars(by(f => f.duty), 'h')}</div><div class="card"><h3>Sorties by code</h3>${hbars(by(f => f.sortie, () => 1))}</div>` : `<div class="card"><h3>Approaches by type</h3>${hbars(s.apps)}</div>`}
     </div>
     <div class="card"><h2>Yearly summary</h2><div class="scroll"><table><tr><th>Year</th><th>Sorties</th><th>Day</th><th>Night</th><th>Total</th><th>Captain</th><th>Sim</th><th>Act</th></tr>${Object.keys(years).sort().reverse().map(y => { const v = years[y]; return `<tr><td><b>${y}</b></td><td>${v.n}</td><td>${h1(v.d1 + v.d2 + v.dd)}</td><td>${h1(v.n1 + v.n2 + v.nd)}</td><td><b>${h1(v.t)}</b></td><td>${f1(v.cap)}</td><td>${f1(v.sim)}</td><td>${f1(v.act)}</td></tr>`; }).join('') || '<tr><td colspan="8">No data</td></tr>'}</table></div></div>
   </div>`;
@@ -924,8 +1032,9 @@ function buildSheets(fromK, toK, perPage) {
     const bf = { ...run };
     p.forEach(l => { if (l.f) Object.assign(run, plus(run, sumOf([l.f]))); });
     const yr = p.find(l => l.f)?.f.date.slice(0, 4) || '';
-    const body = p.map(l => l.f ? rowHtml(l.f) : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
-    return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Page ${i + 1} / ${pages.length}</span></div><table>${HEAD}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
+    const sig = l => `Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span>`;
+    const body = p.map(l => l.f ? rowHtml(l.f) : crewMode() ? `<tr class="sum"><td colspan="9" class="l">${sig(l)}</td>${sumDN(l.s).map(v => `<td>${v}</td>`).join('')}<td></td></tr>` : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
+    return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Page ${i + 1} / ${pages.length}</span></div><table>${head()}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
   });
 }
 function viewPrint(m) {
@@ -1369,6 +1478,7 @@ function viewScan(m) {
   const have = new Set(flights.map(dupKeyOf));
   const nSel = scan.rows.filter(r => r.keep).length;
   m.innerHTML = `<div class="head"><h1>Scan logbook</h1></div>
+  ${crewMode() ? '<div class="trialbar" style="margin-bottom:14px"><b>Aircrew logbook</b><span>AI scan reads the pilot page layout for now. Scanning Section 3 aircrew pages is coming next. An aircrew CSV exported from this app imports free.</span></div>' : ''}
   <div class="credline"><span>Scan credits: <b>${creditsLine()}</b> <span class="hint">· 1 credit per page</span></span><a class="chip" href="#licence">Buy more</a></div>
   ${scan.needCredits ? `<div class="trialbar over" style="margin-bottom:14px"><b>Not enough scan credits</b><span>Buy a scan pack (${PRICES.scan.map(([rm, n]) => `${n} pages ${rm}`).join(' · ')}) at avtrcrew.com, then enter the SCAN- code under <a href="#licence">Licence &amp; credits</a>.</span></div>` : ''}
   <div class="stack">
@@ -1529,7 +1639,8 @@ function viewSettings(m) {
           <div><label for="base">Base</label><input id="base" list="baseList" value="${esc(settings.base || '')}" placeholder="PANGKALAN UDARA SUBANG"><datalist id="baseList">${['SUBANG', 'KUANTAN', 'BUTTERWORTH', 'LABUAN', 'KUCHING', 'GONG KEDAK', 'ALOR SETAR', 'SENDAYAN', 'KOTA KINABALU'].map(b => `<option value="PANGKALAN UDARA ${b}">`).join('')}</datalist></div></div>
         <h2 style="margin-top:8px">Totals brought forward</h2>
         <p class="hint">The B/F figures from your logbook page <b>before</b> the first flight in this app.</p>
-        <div class="row">${BFK.map(([k, l]) => `<div><label for="bf_${k}">${l}</label><input id="bf_${k}" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(b[k]))}"></div>`).join('')}</div>
+        <div class="row" id="bfP" ${crewMode() ? 'hidden' : ''}>${BFK.map(([k, l]) => `<div><label for="bf_${k}">${l}</label><input id="bf_${k}" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(b[k]))}"></div>`).join('')}</div>
+        <div class="row" id="bfC" ${crewMode() ? '' : 'hidden'}><div><label for="bfc_d">Day (1)</label><input id="bfc_d" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(r1((+b.d1 || 0) + (+b.d2 || 0) + (+b.dd || 0))))}"></div><div><label for="bfc_n">Night (2)</label><input id="bfc_n" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(r1((+b.n1 || 0) + (+b.n2 || 0) + (+b.nd || 0))))}"></div></div>
         <div class="row"><div><label for="bf_note">B/F note</label><input id="bf_note" value="${esc(settings.bf_note)}" placeholder="B/F before JAN 2025"></div></div>
         <button class="btn" type="submit">Save settings</button>
       </form>
@@ -1591,7 +1702,7 @@ function viewSettings(m) {
       try { for (const f of wrong) { const n = await store.save({ ...f, ac_type: guessType(f.tail, f.ac_type) }); flights[flights.indexOf(f)] = n; } writeCache(); toast(wrong.length + ' corrected'); } catch (err) { toast('Failed: ' + errMsg(err)); }
     }
   };
-  const crewNote = () => { const r = $('#crew_role').value; $('#crewNote').textContent = crewReady(r) ? '' : `The ${CREW[r]} logbook layout is being prepared. Until it is ready you can log with the pilot layout.`; };
+  const crewNote = () => { const r = $('#crew_role').value; $('#crewNote').textContent = r === 'pilot' ? 'Pilot logbook: Captain, Co-pilot, columns 1–12.' : 'Aircrew logbook (Section 3): Pilot, Aircrew duty, Flight details, Day (1), Night (2), Total (3).'; $('#bfP').hidden = r !== 'pilot'; $('#bfC').hidden = r === 'pilot'; };
   $('#crew_role').onchange = crewNote; crewNote();
   $('#setPhoto').onchange = async e => { try { await savePhoto(e.target.files[0]); render(); } catch (err) { toast('Could not use that photo: ' + errMsg(err)); } };
   if ($('#rmPhoto')) $('#rmPhoto').onclick = async () => { try { await savePhoto(null); render(); } catch (err) { toast('Failed: ' + errMsg(err)); } };
@@ -1599,6 +1710,10 @@ function viewSettings(m) {
   $('#sf1').onsubmit = async e => {
     e.preventDefault();
     const bf = {}; BFK.forEach(([k]) => bf[k] = r1($('#bf_' + k).value));
+    if ($('#crew_role').value !== 'pilot') { // aircrew B/F is Day and Night only: keep a pilot split unless the figures were changed
+      const dN = r1($('#bfc_d').value), nN = r1($('#bfc_n').value);
+      if (dN !== r1(bf.d1 + bf.d2 + bf.dd) || nN !== r1(bf.n1 + bf.n2 + bf.nd)) Object.assign(bf, { d1: dN, d2: 0, dd: 0, n1: nN, n2: 0, nd: 0 });
+    }
     const ns = { ...settings, crew_role: $('#crew_role').value, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), base: $('#base').value.trim().toUpperCase(), short_name: $('#short_name').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
     try { await store.saveSettings(ns); settings = ns; writeCache(); shell(); render(); toast('Settings saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
@@ -1614,6 +1729,9 @@ function download(name, text, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csvText() {
+  if (crewMode()) { const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const head = ['Date','Month','Day','Type','No','Pilot','Aircrew duty','Callsign','Route','Code','Day(1)','Night(2)','Total(3)','Remarks'];
+    return [head, ...sorted().map(f => { const d = f.date.split('-'); return [f.date, MON[+d[1] - 1], d[2], f.ac_type, f.tail, f.captain, f.duty || '', f.callsign, f.route, f.sortie || '', f1(dayH(f)), f1(night(f)), f1(tot(f)), f.remarks || '']; })].map(r => r.map(q).join(',')).join('\n'); }
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const head = ['Date','Month','Day','Type','No','Captain','Co-pilot','Callsign','Route','D 1st(1)','D 2nd(2)','D Dual(3)','N 1st(4)','N 2nd(5)','N Dual(6)','Total(7)','Captain(8)','Sim(9)','Act(10)','App type(11)','App no(12)','Ldg day','Ldg night','Remarks'];
   return [head, ...sorted().map(f => { const d = f.date.split('-'); return [f.date, MON[+d[1] - 1], d[2], f.ac_type, f.tail, f.captain, f.copilot, f.callsign, f.route, ...COLS.map(k => f1(f[k])), f1(tot(f)), f1(f.cap), f1(f.sim), f1(f.act), (f.approaches || []).map(a => a.t).join(' / '), (f.approaches || []).map(a => a.n).join(' / '), f.ldg_day || '', f.ldg_night || '', f.remarks]; })].map(r => r.map(q).join(',')).join('\n');
@@ -1636,6 +1754,16 @@ function csvRecords(text) {
   const rows = parseCsv(text.replace(/^\uFEFF/, ''));
   if (rows.length < 2) return [];
   const h = rows[0].map(x => x.trim().toLowerCase()), ix = re => h.findIndex(x => re.test(x));
+  const C = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), pilot: ix(/^pilot$/), duty: ix(/duty/), call: ix(/callsign/), route: ix(/route|laluan/), code: ix(/^code$|sortie/), day: ix(/^day ?\(1\)$/), night: ix(/^night ?\(2\)$/), rem: ix(/remark/) };
+  if (C.date >= 0 && C.day >= 0 && C.night >= 0 && C.duty >= 0) { // our aircrew layout
+    const g = (r, i) => i >= 0 ? (r[i] || '').trim() : '';
+    return rows.slice(1).map(r => {
+      let d = g(r, C.date); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+      return { date: d, ac_type: g(r, C.type).toUpperCase() || guessType(g(r, C.tail)), tail: padTail(g(r, C.tail)), captain: g(r, C.pilot).toUpperCase(), copilot: '', duty: g(r, C.duty).toUpperCase(), callsign: g(r, C.call).toUpperCase(), route: g(r, C.route).toUpperCase(), sortie: g(r, C.code).toUpperCase(), role: 'c',
+        d1: r1(g(r, C.day)), d2: 0, dd: 0, n1: r1(g(r, C.night)), n2: 0, nd: 0, cap: 0, sim: 0, act: 0, approaches: [], ldg_day: 0, ldg_night: 0, remarks: g(r, C.rem) };
+    }).filter(Boolean);
+  }
   const I = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), capt: ix(/^captain$|1st pilot/), copi: ix(/co-?pilot/), call: ix(/callsign/), route: ix(/route|laluan/), c: COLS.map((_, i) => ix(new RegExp('\\(' + (i + 1) + '\\)'))), cap: ix(/\(8\)/), sim: ix(/\(9\)|^sim/), act: ix(/\(10\)|^act/), at: ix(/\(11\)|app type/), an: ix(/\(12\)|app no/), ld: ix(/ldg day/), ln: ix(/ldg night/), rmk: ix(/remark|catatan/) };
   if (I.date < 0 || I.c.some(x => x < 0)) return null;
   const g = (r, i) => i >= 0 ? (r[i] || '').trim() : '';

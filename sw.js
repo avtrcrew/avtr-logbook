@@ -1,6 +1,6 @@
 // App-shell cache so the logbook opens offline. Data always comes from Supabase (or the local cache in app.js).
-const V = 'lb-v23';
-const SHELL = ['./', 'index.html', 'style.css?v=23', 'app.js?v=23', 'config.js?v=23', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.jpg',
+const V = 'lb-v24';
+const SHELL = ['./', 'index.html', 'style.css?v=24', 'app.js?v=24', 'config.js?v=24', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo.jpg',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
