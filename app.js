@@ -48,7 +48,7 @@ const errMsg = e => e?.message || e?.error_description || String(e);
 
 /* ================= state ================= */
 let sb = null, user = null, flights = [], editId = null, role = '2', apps = [], deferredInstall = null;
-const DEF_SETTINGS = { full_name: '', rank: '', unit: 'UNIT NO 20 SKN TUDM SUBANG', bf: {}, bf_note: '' };
+const DEF_SETTINGS = { full_name: '', rank: '', unit: '', base: '', short_name: '', bf: {}, bf_note: '' };
 let settings = { ...DEF_SETTINGS };
 // licence: 14-day free trial, then an AVTR- code (RM49, one time) from avtrcrew.com; scan credits from SCAN- codes
 let acct = null;
@@ -228,7 +228,7 @@ const Remote = {
   async del(id) { const { error } = await sb.from('flights').delete().eq('id', id); if (error) throw error; },
   async getSettings() { const { data, error } = await sb.from('settings').select('*').maybeSingle(); if (error) throw error; return data; },
   async saveSettings(s) {
-    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, crew_role: s.crew_role || 'pilot', updated_at: new Date().toISOString() };
+    const row = { user_id: user.id, full_name: s.full_name, rank: s.rank, unit: s.unit, base: s.base || null, short_name: s.short_name || null, bf: s.bf, bf_note: s.bf_note, fleet: s.fleet || null, checks: s.checks || null, sims: s.sims || null, photo: s.photo || null, crew_role: s.crew_role || 'pilot', updated_at: new Date().toISOString() };
     const { error } = await sb.from('settings').upsert(row); if (error) throw error;
   }
 };
@@ -289,6 +289,10 @@ const IC = {
   shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>'
 };
 // profile picture: a photo saved in settings, or the initials of the name
+const ownName = () => (settings.full_name || '').split(/\s+(?:BIN|BINTI|BT|B\.|A\/L|A\/P)\s+/i)[0].trim();
+// "CAPT JERRY": rank + short name (or the first word of the own name)
+const callName = () => { const n = settings.short_name || ownName().split(/\s+/)[0] || ''; return n ? [settings.rank, n].filter(Boolean).join(' ') : (DEMO ? 'Demo pilot' : (user?.email || 'Your name')); };
+const unitLine = () => [settings.unit, settings.base].filter(Boolean).join(' · ');
 const initials = () => { const own = (settings.full_name || user?.email || 'P').split(/\s+(?:BIN|BINTI|BT|B\.|A\/L|A\/P)\s+/i)[0].trim().split(/\s+/); return ((own[0] || 'P')[0] + (own[1] ? own[1][0] : '')).toUpperCase(); }; // own name, before BIN / BINTI
 const avatar = (cls = '') => settings.photo ? `<img class="ava ${cls}" src="${esc(settings.photo)}" alt="">` : `<span class="ava ${cls}">${esc(initials())}</span>`;
 function curSummary() {
@@ -303,7 +307,7 @@ function openDrawer() {
   const d = document.createElement('div'); d.className = 'drawer-wrap'; d.id = 'drawer';
   d.innerHTML = `<div class="drawer-bg" data-close></div><aside class="drawer" role="dialog" aria-label="Menu">
     <div class="dhead"><label class="davaw" title="Change photo">${avatar('big')}<input type="file" accept="image/*" id="photoIn" hidden><span class="dcam">${settings.photo ? 'Change' : 'Add photo'}</span></label>
-      <div><b>${esc(settings.rank ? settings.rank + ' ' + settings.full_name : (settings.full_name || (DEMO ? 'Demo pilot' : 'Your name')))}</b><small>${esc(CREW[crewRole()])}${settings.unit ? ' · ' + esc(settings.unit) : ''}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
+      <div><b>${esc(callName())}</b><small>${esc(settings.full_name ? [settings.rank, settings.full_name].filter(Boolean).join(' ') : '')}</small><small>${esc(CREW[crewRole()])}${unitLine() ? ' · ' + esc(unitLine()) : ''}</small>${DEMO ? '' : `<small>${esc(user?.email || '')}</small>`}</div></div>
     <nav class="dnav">
       ${L('home', 'home', 'Home')}${L('log', 'log', 'Logbook')}${L('add', 'add', 'Add flight')}${L('stats', 'stats', 'Stats')}
       <hr>
@@ -410,7 +414,7 @@ const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h 
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
-    <div class="bar"><div class="barl"><button type="button" class="avabtn" id="avaBtn" aria-label="Open menu">${avatar()}</button><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a></div><div class="who">${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
+    <div class="bar"><div class="barl"><button type="button" class="avabtn" id="avaBtn" aria-label="Open menu">${avatar()}</button><div class="hname"><b>${esc(callName())}</b><small>${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.unit || CREW[crewRole()])}</small></div></div><a class="brand" href="#home" aria-label="AVTR Logbook home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a></div>
     <nav class="tabs">${Object.entries(ROUTES).filter(([k]) => k !== 'admin' || isAdmin()).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
@@ -817,7 +821,7 @@ function buildSheets(fromK, toK, perPage) {
     const bf = { ...run };
     p.forEach(l => { if (l.f) Object.assign(run, plus(run, sumOf([l.f]))); });
     const yr = p.find(l => l.f)?.f.date.slice(0, 4) || '';
-    const body = p.map(l => l.f ? rowHtml(l.f) : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(settings.unit)} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
+    const body = p.map(l => l.f ? rowHtml(l.f) : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
     return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Page ${i + 1} / ${pages.length}</span></div><table>${HEAD}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
   });
 }
@@ -1411,12 +1415,15 @@ function viewSettings(m) {
     <div class="grid2">
       <form class="card" id="sf1">
         <h2>Profile</h2>
-        <div class="profrow"><label class="davaw" for="setPhoto">${avatar('big')}<span class="dcam">${settings.photo ? 'Change' : 'Add photo'}</span></label><input type="file" accept="image/*" id="setPhoto" hidden>
+        <div class="profrow"><label class="davaw" for="setPhoto">${avatar('big')}</label><input type="file" accept="image/*" id="setPhoto" hidden>
           <div><b>Profile photo</b><p class="hint" style="margin:2px 0 6px">Shown at the top left. Tap it to open the menu.</p><div class="btns"><label class="btn ghost" for="setPhoto">${settings.photo ? 'Change photo' : 'Upload photo'}</label>${settings.photo ? '<button type="button" class="btn ghost" id="rmPhoto">Remove</button>' : ''}</div></div></div>
         <div class="row"><div><label for="crew_role">Crew role</label><select id="crew_role">${Object.entries(CREW).map(([k, l]) => `<option value="${k}" ${crewRole() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
         <p class="hint" id="crewNote" style="margin-top:-4px"></p>
-        <div class="row"><div><label for="rank">Rank</label><input id="rank" value="${esc(settings.rank)}" placeholder="CAPT"></div><div><label for="full_name">Name</label><input id="full_name" value="${esc(settings.full_name)}"></div></div>
-        <div class="row"><div><label for="unit">Unit</label><input id="unit" value="${esc(settings.unit)}"></div></div>
+        <div class="row"><div><label for="rank">Rank</label><input id="rank" value="${esc(settings.rank)}" placeholder="CAPT"></div><div><label for="short_name">Short name</label><input id="short_name" value="${esc(settings.short_name || '')}" placeholder="${esc(ownName().split(/\s+/)[0] || 'JERRY')}" maxlength="16"></div></div>
+        <div class="row"><div><label for="full_name">Full name (as in the logbook)</label><input id="full_name" value="${esc(settings.full_name)}" placeholder="MOHAMAD AZRI BIN …"></div></div>
+        <p class="hint" style="margin-top:-4px">The top bar shows your rank and short name, e.g. CAPT JERRY. Your full name goes on the printed logbook.</p>
+        <div class="row"><div><label for="unit">Unit</label><input id="unit" value="${esc(settings.unit)}" placeholder="NO 20 SKN"></div>
+          <div><label for="base">Base</label><input id="base" list="baseList" value="${esc(settings.base || '')}" placeholder="PANGKALAN UDARA SUBANG"><datalist id="baseList">${['SUBANG', 'KUANTAN', 'BUTTERWORTH', 'LABUAN', 'KUCHING', 'GONG KEDAK', 'ALOR SETAR', 'SENDAYAN', 'KOTA KINABALU'].map(b => `<option value="PANGKALAN UDARA ${b}">`).join('')}</datalist></div></div>
         <h2 style="margin-top:8px">Totals brought forward</h2>
         <p class="hint">The B/F figures from your logbook page <b>before</b> the first flight in this app.</p>
         <div class="row">${BFK.map(([k, l]) => `<div><label for="bf_${k}">${l}</label><input id="bf_${k}" type="number" step="0.1" min="0" inputmode="decimal" value="${esc(f1(b[k]))}"></div>`).join('')}</div>
@@ -1478,7 +1485,7 @@ function viewSettings(m) {
   $('#sf1').onsubmit = async e => {
     e.preventDefault();
     const bf = {}; BFK.forEach(([k]) => bf[k] = r1($('#bf_' + k).value));
-    const ns = { ...settings, crew_role: $('#crew_role').value, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
+    const ns = { ...settings, crew_role: $('#crew_role').value, rank: $('#rank').value.trim().toUpperCase(), full_name: $('#full_name').value.trim().toUpperCase(), unit: $('#unit').value.trim().toUpperCase(), base: $('#base').value.trim().toUpperCase(), short_name: $('#short_name').value.trim().toUpperCase(), bf, bf_note: $('#bf_note').value.trim() };
     try { await store.saveSettings(ns); settings = ns; writeCache(); shell(); render(); toast('Settings saved'); } catch (err) { toast('Failed: ' + errMsg(err)); }
   };
   if ($('#inst')) $('#inst').onclick = async () => { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $('#inst').style.display = 'none'; };

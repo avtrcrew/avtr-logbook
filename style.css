@@ -286,3 +286,8 @@ dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 .steps{padding-left:20px;margin:10px 0 14px}.steps li{margin:4px 0}
 .codebox{margin-top:14px;padding:12px;border:1px dashed var(--line);border-radius:10px}.codebox pre{font:600 18px "Space Grotesk",monospace;margin:0 0 10px;white-space:pre-wrap}
 .credline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:14px}
+
+/* header: photo + call name left, brand right */
+.hname{min-width:0;line-height:1.2}.hname b{display:block;color:#fff;font:600 17px "Space Grotesk",sans-serif;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hname small{display:block;color:var(--silver);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.04em}
+.bar>.brand{flex:none;font-size:14px;gap:8px}.bar>.brand img{width:30px;height:30px}.bar>.brand small{font-size:8.5px}
