@@ -1,8 +1,8 @@
 // Reads photos / PDF pages of a paper pilot logbook with Claude vision and returns the rows as JSON.
 // Secrets (Supabase dashboard -> Edge Functions -> Secrets):
 //   ANTHROPIC_API_KEY     your Anthropic API key
-//   SCAN_ALLOWED_EMAILS   optional: comma-separated emails allowed to scan.
-//                         If not set, only the first account created in this project can scan.
+// Scanning uses scan credits (accounts.scan_credits, bought as SCAN- codes): 1 credit per page photo,
+// 1 credit per 40 CSV rows. Admin accounts scan free. Credits are given back when a scan fails.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.16.0";
 import { createClient } from "npm:@supabase/supabase-js@2.99.3";
@@ -99,18 +99,6 @@ Deno.serve(async (req) => {
   });
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return json({ error: "Please sign in again." }, 401);
-  const allowed = (Deno.env.get("SCAN_ALLOWED_EMAILS") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  let ok = allowed.includes((user.email ?? "").toLowerCase());
-  if (!allowed.length) {
-    // No list set: only the project's first account (the owner) may scan.
-    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (error) return json({ error: "Could not check account: " + error.message }, 500);
-    const first = [...data.users].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
-    ok = first?.id === user.id;
-  }
-  if (!ok) return json({ error: "Scanning is not enabled for this account." }, 403);
-
   let body: { images?: { media_type: string; data: string }[]; csv?: string; year_hint?: string };
   try { body = await req.json(); } catch { return json({ error: "Bad request body" }, 400); }
   const images = (body.images ?? []).filter((i) => ["image/jpeg", "image/png", "image/webp"].includes(i.media_type) && i.data);
@@ -118,6 +106,13 @@ Deno.serve(async (req) => {
   if (csv.length > 300_000) return json({ error: "CSV file is too big (max 300 KB). Split it into smaller files." }, 400);
   if (!csv && (!images.length || images.length > 4)) return json({ error: "Send 1 to 4 page images per scan." }, 400);
   const yearLine = body.year_hint ? `\nIf no year is given, use ${String(body.year_hint).slice(0, 4)}.` : "";
+  // charge first, give back on failure
+  const pages = csv ? Math.max(1, Math.ceil((csv.split(/\r?\n/).filter((l) => l.trim()).length - 1) / 40)) : images.length;
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: charge, error: cErr } = await admin.rpc("use_scan_credits", { p_user: user.id, p_pages: pages });
+  if (cErr) return json({ error: "Could not check your scan credits: " + cErr.message }, 500);
+  if (!charge?.ok) return json({ error: `Not enough scan credits: this scan needs ${pages}, you have ${charge?.balance ?? 0}. Buy credits under Licence & credits.`, code: "credits", need: pages, balance: charge?.balance ?? 0 }, 402);
+  const fail = async (body: unknown, status: number) => { await admin.rpc("refund_scan_credits", { p_user: user.id, p_pages: pages }); return json(body, status); };
   const content = csv
     ? [{ type: "text" as const, text: CSV_PROMPT + yearLine + "\n\n<csv>\n" + csv + "\n</csv>" }]
     : [
@@ -136,8 +131,8 @@ Deno.serve(async (req) => {
       messages: [{ role: "user", content }],
     });
     const msg = await stream.finalMessage();
-    if (msg.stop_reason === "refusal") return json({ error: "The page could not be read (request declined). Try a clearer photo." }, 422);
-    if (msg.stop_reason === "max_tokens") return json({ error: "Too many rows in one scan. Send fewer pages at a time." }, 422);
+    if (msg.stop_reason === "refusal") return await fail({ error: "The page could not be read (request declined). Try a clearer photo." }, 422);
+    if (msg.stop_reason === "max_tokens") return await fail({ error: "Too many rows in one scan. Send fewer pages at a time." }, 422);
     const text = msg.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
     const result = JSON.parse(text);
     // 0 means blank: send null so the app shows empty cells and skips the total check for a blank total
@@ -145,13 +140,14 @@ Deno.serve(async (req) => {
     const blank = (o: Record<string, unknown>) => { for (const k of HOURS) if (o[k] === 0) o[k] = null; };
     (result.rows ?? []).forEach(blank);
     (result.month_summaries ?? []).forEach(blank);
-    return json({ result, usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens } });
+    await admin.from("scan_cost").insert({ user_id: user.id, pages, tokens_in: msg.usage.input_tokens, tokens_out: msg.usage.output_tokens, model: msg.model });
+    return json({ result, charged: charge.admin ? 0 : pages, balance: charge.balance, usage: { input: msg.usage.input_tokens, output: msg.usage.output_tokens } });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) return json({ error: "The Anthropic API key is not valid." }, 502);
-    if (e instanceof Anthropic.RateLimitError) return json({ error: "Too many scans right now. Wait a minute and try again." }, 429);
-    if (e instanceof Anthropic.BadRequestError) return json({ error: "The AI service rejected the request: " + e.message }, 400);
-    if (e instanceof Anthropic.APIError) return json({ error: `AI service error (${e.status}). Try again.` }, 502);
-    if (e instanceof SyntaxError) return json({ error: "Could not understand the result. Try again." }, 502);
-    return json({ error: "Scan failed: " + String((e as Error)?.message ?? e) }, 500);
+    if (e instanceof Anthropic.AuthenticationError) return await fail({ error: "The Anthropic API key is not valid." }, 502);
+    if (e instanceof Anthropic.RateLimitError) return await fail({ error: "Too many scans right now. Wait a minute and try again." }, 429);
+    if (e instanceof Anthropic.BadRequestError) return await fail({ error: "The AI service rejected the request: " + e.message }, 400);
+    if (e instanceof Anthropic.APIError) return await fail({ error: `AI service error (${e.status}). Try again.` }, 502);
+    if (e instanceof SyntaxError) return await fail({ error: "Could not understand the result. Try again." }, 502);
+    return await fail({ error: "Scan failed: " + String((e as Error)?.message ?? e) }, 500);
   }
 });

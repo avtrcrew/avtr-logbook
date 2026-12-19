@@ -50,6 +50,15 @@ const errMsg = e => e?.message || e?.error_description || String(e);
 let sb = null, user = null, flights = [], editId = null, role = '2', apps = [], deferredInstall = null;
 const DEF_SETTINGS = { full_name: '', rank: '', unit: 'UNIT NO 20 SKN TUDM SUBANG', bf: {}, bf_note: '' };
 let settings = { ...DEF_SETTINGS };
+// licence: 14-day free trial, then an AVTR- code (RM49, one time) from avtrcrew.com; scan credits from SCAN- codes
+let acct = null;
+const SHOP = 'https://avtrcrew.com';
+const PRICES = { app: 'RM49 one time', scan: [['RM10', 12], ['RM25', 35]] };
+const licensed = () => DEMO || !!acct?.licensed_at;
+const isAdmin = () => !!acct?.is_admin;
+const trialLeft = () => acct ? Math.max(0, Math.ceil((new Date(acct.trial_ends) - Date.now()) / 864e5)) : 14;
+const canWrite = () => DEMO || !acct || licensed() || new Date(acct.trial_ends) > new Date();
+const READONLY_MSG = 'Your 14-day free trial has ended. Enter your activation code under Licence & credits to keep adding flights.';
 const ui = { year: '', q: '', range: '12m', from: '', to: '', pFrom: '', pTo: '', rows: 26 };
 try { Object.assign(ui, JSON.parse(localStorage.getItem('lb.ui') || '{}')); } catch (e) {}
 const saveUi = () => { try { localStorage.setItem('lb.ui', JSON.stringify(ui)); } catch (e) {} };
@@ -199,6 +208,7 @@ const Remote = {
     return all.map(norm);
   },
   async save(f) {
+    if (!canWrite()) throw new Error(READONLY_MSG);
     const row = { ...pick(f), updated_at: new Date().toISOString() };
     const q = f.id ? sb.from('flights').update(row).eq('id', f.id) : sb.from('flights').insert(row);
     const { data, error } = await q.select().single();
@@ -206,6 +216,7 @@ const Remote = {
     return norm(data);
   },
   async insertMany(rows) {
+    if (!canWrite()) throw new Error(READONLY_MSG);
     const out = [];
     for (let i = 0; i < rows.length; i += 200) {
       const { data, error } = await sb.from('flights').insert(rows.slice(i, i + 200).map(pick)).select();
@@ -247,9 +258,15 @@ const cacheKey = () => 'lb.cache.' + (user?.id || 'demo');
 const writeCache = () => { if (DEMO) return; try { localStorage.setItem(cacheKey(), JSON.stringify({ flights, settings })); } catch (e) {} };
 function readCache() { try { const c = JSON.parse(localStorage.getItem(cacheKey()) || 'null'); if (c) { flights = (c.flights || []).map(norm); settings = { ...DEF_SETTINGS, ...(c.settings || {}) }; } } catch (e) {} }
 
+async function loadAcct() {
+  if (DEMO || !sb) return;
+  const { data, error } = await sb.from('accounts').select('*').maybeSingle();
+  if (!error) acct = data || { trial_ends: new Date(Date.now() + 14 * 864e5).toISOString(), scan_credits: 0 };
+}
 async function loadAll() {
   const [fl, st] = await Promise.all([store.list(), store.getSettings()]);
   flights = fl; settings = { ...DEF_SETTINGS, ...(st || {}) }; writeCache();
+  await loadAcct();
 }
 
 /* ================= icons ================= */
@@ -267,7 +284,9 @@ const IC = {
   scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>',
   plane: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 0 1.5 1 1.5 2v5l7 4v2l-7-2v4l2 1.5V20l-3.5-1-3.5 1v-1.5l2-1.5v-4l-7 2v-2l7-4V4c0-1 .5-2 1.5-2z"/></svg>',
-  out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>'
+  out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 4.5-3.4 7.7-8 9-4.6-1.3-8-4.5-8-9V6z"/><path d="M12 8v5M12 16v.5"/></svg>'
 };
 // profile picture: a photo saved in settings, or the initials of the name
 const initials = () => { const own = (settings.full_name || user?.email || 'P').split(/\s+(?:BIN|BINTI|BT|B\.|A\/L|A\/P)\s+/i)[0].trim().split(/\s+/); return ((own[0] || 'P')[0] + (own[1] ? own[1][0] : '')).toUpperCase(); }; // own name, before BIN / BINTI
@@ -293,6 +312,8 @@ function openDrawer() {
       ${L('print', 'print', 'Print PDF')}${L('scan', 'scan', 'Scan logbook')}
       <hr>
       ${L('settings', 'gear', 'Settings')}<a href="#settings" data-fleet>${IC.plane}<span>My aircraft</span></a>
+      ${L('licence', 'key', 'Licence & credits', DEMO ? '' : `<em class="dbadge ${licensed() ? 'ok' : canWrite() ? 'soon' : 'over'}">${licensed() ? 'Full' : canWrite() ? `Trial ${trialLeft()}d` : 'Trial ended'}</em>`)}
+      ${isAdmin() ? L('admin', 'shield', 'Admin') : ''}
       ${DEMO ? '<a href="./">' + IC.out + '<span>Sign in / create account</span></a>' : '<button type="button" id="dOut">' + IC.out + '<span>Sign out</span></button>'}
     </nav></aside>`;
   document.body.appendChild(d); document.body.classList.add('noscroll');
@@ -384,13 +405,13 @@ function askNewPassword() {
 }
 
 /* ================= shell + router ================= */
-const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', scan: 'Scan logbook', settings: 'Settings' };
+const ROUTES = { home: 'Home', log: 'Logbook', add: 'Add flight', stats: 'Stats', print: 'Print PDF', summary: 'Periodic summary', checks: 'Currency', sim: 'Simulator', licence: 'Licence', admin: 'Admin', scan: 'Scan logbook', settings: 'Settings' };
 const curRoute = () => { const h = location.hash.slice(1); return ROUTES[h] ? h : 'home'; };
 function shell() {
   $('#app').innerHTML = `
   <header class="top"><div class="wrap">
     <div class="bar"><div class="barl"><button type="button" class="avabtn" id="avaBtn" aria-label="Open menu">${avatar()}</button><a class="brand" href="#home"><img src="icons/icon-192.png" alt=""><span>AVTR<small>LOGBOOK</small></span></a></div><div class="who">${DEMO ? 'Demo mode · <a href="./" style="color:#fff">sign in</a>' : esc(settings.rank ? settings.rank + ' ' + settings.full_name : (user?.email || ''))}</div></div>
-    <nav class="tabs">${Object.entries(ROUTES).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
+    <nav class="tabs">${Object.entries(ROUTES).filter(([k]) => k !== 'admin' || isAdmin()).map(([k, v]) => `<a href="#${k}" data-r="${k}">${v}</a>`).join('')}</nav>
   </div></header>
   <main class="wrap" id="main"></main>
   <nav class="bnav">
@@ -407,7 +428,7 @@ function render() {
   const r = curRoute();
   $$('[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === r || (!['home', 'log', 'add', 'stats'].includes(r) && a.dataset.r === 'menu')));
   const m = $('#main');
-  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, scan: viewScan, settings: viewSettings })[r](m);
+  ({ home: viewHome, log: viewLog, add: viewAdd, stats: viewStats, print: viewPrint, summary: viewSummary, checks: viewChecks, sim: viewSim, licence: viewLicence, admin: viewAdmin, scan: viewScan, settings: viewSettings })[r](m);
 }
 let prevRoute = curRoute(), logY = 0, onScroll = null, fromLog = false;
 addEventListener('scroll', () => { if (onScroll && curRoute() === 'log') onScroll(); }, { passive: true });
@@ -443,6 +464,7 @@ function viewHome(m) {
   const mon = sumOf(all.filter(f => f.date.startsWith(key))), l90 = sumOf(all.filter(f => f.date >= d90)), yr = sumOf(all.filter(f => f.date.startsWith(String(now.getFullYear()))));
   const last = all[all.length - 1], days = last ? Math.round((parseD(today()) - parseD(last.date)) / 864e5) : null;
   m.innerHTML = `
+  ${trialBanner()}
   <section class="hero">
     <span class="hero-l">Total flying hours</span>
     <b class="hero-n num">${h1(grand.t).split('.')[0]}<small>.${h1(grand.t).split('.')[1]}</small></b>
@@ -512,6 +534,7 @@ function viewAdd(m) {
   const lists = suggestions();
   m.innerHTML = `
   <div class="head"><h1>${f ? 'Edit flight' : 'Add flight'}</h1>${f ? '<button class="btn ghost" type="button" id="dup">Copy as new</button>' : ''}</div>
+  ${canWrite() ? '' : trialBanner()}
   <div class="grid2">
   <form class="card" id="ff" autocomplete="off">
     <div class="row"><div><label for="dateBtn">Date</label>${dateField('date', v.date)}<div class="hint" id="dateNote" style="margin-top:4px"></div></div></div>
@@ -1053,6 +1076,101 @@ async function pushCard() {
   if (off) off.onclick = async () => { try { await sb.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); toast('Notifications off on this phone'); } catch (err) { toast('Failed: ' + errMsg(err)); } pushCard(); };
 }
 
+/* ================= licence, credits, admin ================= */
+function trialBanner() {
+  if (DEMO || !acct || licensed()) return '';
+  const left = trialLeft();
+  return canWrite()
+    ? `<a class="trialbar" href="#licence"><b>Free trial · ${left} day${left === 1 ? '' : 's'} left</b><span>Buy AVTR Logbook (${PRICES.app}) and enter your code →</span></a>`
+    : `<a class="trialbar over" href="#licence"><b>Free trial ended · logbook is read-only</b><span>Your flights are safe. Enter your activation code to keep logging →</span></a>`;
+}
+const creditsLine = () => DEMO ? 'Demo mode' : isAdmin() ? 'Unlimited (admin)' : `${acct?.scan_credits ?? 0} page${acct?.scan_credits === 1 ? '' : 's'}`;
+function viewLicence(m) {
+  const lic = licensed(), left = trialLeft();
+  m.innerHTML = `<div class="head"><h1>Licence &amp; credits</h1></div>
+  <div class="stack">
+    <div class="card"><h2>Licence</h2>
+      ${DEMO ? '<p>Demo mode. Sign in to start your 14-day free trial.</p>'
+        : lic ? `<p><b class="cktxt ok">Full licence</b>${acct.licensed_at ? ` <span class="hint">· activated ${dLabel(acct.licensed_at.slice(0, 10))}</span>` : ''}</p><p class="hint">Thank you for supporting AVTR Logbook. All features, all future updates.</p>`
+        : canWrite() ? `<p><b class="cktxt soon">Free trial · ${left} day${left === 1 ? '' : 's'} left</b> <span class="hint">(ends ${dLabel(acct.trial_ends.slice(0, 10))})</span></p><p class="hint">Everything works during the trial. After it ends your logbook stays readable and printable, but adding flights needs a licence.</p>`
+        : `<p><b class="cktxt over">Trial ended</b></p><p class="hint">Your flights are safe and you can still read, print and export them. Enter your activation code to add flights again.</p>`}
+    </div>
+    <div class="card"><h2>Scan credits</h2>
+      <p><b class="num" style="font-size:28px">${creditsLine()}</b></p>
+      <p class="hint">Scanning old logbook pages with AI uses 1 credit per page photo (1 per 40 rows for a CSV in another layout). A failed scan gives the credit back. Your app's own CSV format imports free.</p>
+    </div>
+    ${DEMO ? '' : `<form class="card" id="redeemF"><h2>Enter a code</h2>
+      <p class="hint">An activation code (AVTR-…) unlocks the app; a scan code (SCAN-…) adds pages.</p>
+      <div class="row"><div><label for="rcode">Code</label><input id="rcode" placeholder="AVTR-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required></div></div>
+      <button class="btn" id="rbtn">Redeem</button></form>`}
+    <div class="card"><h2>How to buy</h2>
+      <table class="pricet"><tr><td>AVTR Logbook licence</td><td><b>${PRICES.app}</b></td></tr>
+      ${PRICES.scan.map(([rm, n]) => `<tr><td>Scan pack · ${n} pages</td><td><b>${rm}</b></td></tr>`).join('')}</table>
+      <ol class="steps"><li>Order at <a href="${SHOP}" target="_blank" rel="noopener">avtrcrew.com</a> and pay by bank transfer or DuitNow QR.</li><li>Upload your receipt with the order.</li><li>Your code is sent to you on WhatsApp once the payment is checked.</li><li>Enter it above.</li></ol>
+      <a class="btn" href="${SHOP}" target="_blank" rel="noopener">Go to avtrcrew.com</a>
+    </div>
+  </div>`;
+  const f = $('#redeemF'); if (!f) return;
+  f.onsubmit = async e => {
+    e.preventDefault(); const b = $('#rbtn'); b.disabled = true;
+    try {
+      const { data, error } = await sb.rpc('redeem_code', { p_code: $('#rcode').value });
+      if (error) throw error;
+      const E = { invalid: 'That code is not valid. Check it and try again.', used: 'That code has already been used.', yours: 'You have already used this code.', too_many: 'Too many wrong codes. Try again in an hour.', signin: 'Please sign in again.' };
+      if (!data.ok) { toast(E[data.error] || 'Code not accepted'); b.disabled = false; return; }
+      await loadAcct(); toast(data.kind === 'app' ? 'AVTR Logbook activated ✓ Thank you!' : `${data.pages} scan pages added ✓`); shell(); render();
+    } catch (err) { toast('Failed: ' + errMsg(err)); b.disabled = false; }
+  };
+}
+async function viewAdmin(m) {
+  if (!isAdmin()) { m.innerHTML = '<div class="empty">Admins only.</div>'; return; }
+  m.innerHTML = `<div class="head"><h1>Admin</h1></div>
+  <form class="card" id="mkF" style="margin-bottom:14px"><h2>Make codes</h2>
+    <p class="hint">After you check a buyer's receipt on avtrcrew.com, make a code here and send it to them on WhatsApp. Each code works once.</p>
+    <div class="row">
+      <div><label for="mkKind">Type</label><select id="mkKind"><option value="app">App licence (${PRICES.app})</option>${PRICES.scan.map(([rm, n]) => `<option value="scan:${n}">Scan pack · ${n} pages (${rm})</option>`).join('')}<option value="scan:0">Scan pages · other amount</option></select></div>
+      <div id="mkPw" hidden><label for="mkPages">Pages</label><input id="mkPages" type="number" min="1" max="1000" inputmode="numeric" value="10"></div>
+      <div><label for="mkN">How many codes</label><input id="mkN" type="number" min="1" max="50" value="1" inputmode="numeric"></div>
+    </div>
+    <label for="mkNote">Note (buyer name or order no.)</label><input id="mkNote" placeholder="E.G. AV-7KQ2M · CAPT AHMAD">
+    <button class="btn" style="margin-top:12px" id="mkBtn">Make code</button>
+    <div id="mkOut"></div></form>
+  <div id="adm"><div class="empty">Loading…</div></div>`;
+  const kind = $('#mkKind'); kind.onchange = () => { $('#mkPw').hidden = kind.value !== 'scan:0'; };
+  const load = async () => {
+    const [{ data, error }, cost] = await Promise.all([sb.rpc('admin_overview'), sb.rpc('admin_scan_cost')]);
+    if (error) { $('#adm').innerHTML = `<div class="empty">${esc(errMsg(error))}</div>`; return; }
+    const users = data.users || [], codes = data.codes || [], c = cost.data || {};
+    const usd = (c.tokens_in || 0) / 1e6 * 4 + (c.tokens_out || 0) / 1e6 * 20;
+    const paid = users.filter(u => u.licensed_at && !u.admin).length, trial = users.filter(u => !u.licensed_at && new Date(u.trial_ends) > new Date()).length;
+    $('#adm').innerHTML = `<div class="kpis" style="margin-bottom:14px">
+        <div class="kpi hero"><b class="num">${paid}</b><span>Paid users</span></div><div class="kpi"><b class="num">${trial}</b><span>On trial</span></div>
+        <div class="kpi"><b class="num">${users.length}</b><span>All accounts</span></div><div class="kpi"><b class="num">${c.pages || 0}</b><span>Pages scanned</span></div></div>
+      <div class="card" style="margin-bottom:14px"><h2>AI scan cost</h2><p>${c.scans || 0} scans · ${c.pages || 0} pages · about <b>USD ${usd.toFixed(2)}</b>${c.pages ? ` · <b>USD ${(usd / c.pages).toFixed(3)}</b> a page` : ''}</p><p class="hint">Worked out from the tokens used, at USD 4 per million in and USD 20 per million out. Check the exact bill at console.anthropic.com → Usage.</p></div>
+      <div class="card" style="margin-bottom:14px"><h2>Codes</h2><div class="scroll"><table class="simtbl"><thead><tr><th>Code</th><th>Type</th><th>Note</th><th>Made</th><th>Used by</th><th></th></tr></thead><tbody>
+        ${codes.map(x => `<tr><td class="num">${esc(x.code)}</td><td>${x.kind === 'app' ? 'Licence' : x.pages + ' pages'}</td><td class="l">${esc(x.note || '')}</td><td>${dmy(x.created_at.slice(0, 10))}</td><td>${x.used_by ? esc(x.used_by) + ' · ' + dmy(x.used_at.slice(0, 10)) : '<span class="cktxt ok">Unused</span>'}</td><td>${x.used_by ? '' : `<button type="button" class="chip" data-copy="${esc(x.code)}">Copy</button>`}</td></tr>`).join('') || '<tr><td colspan="6">No codes yet.</td></tr>'}
+      </tbody></table></div></div>
+      <div class="card"><h2>Accounts</h2><div class="scroll"><table class="simtbl"><thead><tr><th class="l">Email</th><th>Joined</th><th>Status</th><th>Credits</th><th>Flights</th><th>Pages scanned</th></tr></thead><tbody>
+        ${users.map(u => `<tr><td class="l">${esc(u.email || '')}${u.admin ? ' <span class="tag">admin</span>' : ''}</td><td>${dmy(u.created_at.slice(0, 10))}</td><td>${u.licensed_at ? '<span class="cktxt ok">Licensed</span>' : new Date(u.trial_ends) > new Date() ? `<span class="cktxt soon">Trial to ${dmy(u.trial_ends.slice(0, 10))}</span>` : '<span class="cktxt over">Trial ended</span>'}</td><td>${u.admin ? '∞' : u.credits}</td><td>${u.flights}</td><td>${u.pages}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  };
+  m.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.dataset.copy); };
+  $('#mkF').onsubmit = async e => {
+    e.preventDefault(); const [k, n] = kind.value.split(':'), pages = k === 'scan' ? (+n || +$('#mkPages').value) : 0, btn = $('#mkBtn'); btn.disabled = true;
+    try {
+      const { data, error } = await sb.rpc('admin_make_codes', { p_kind: k, p_pages: pages, p_count: +$('#mkN').value || 1, p_note: $('#mkNote').value });
+      if (error) throw error;
+      const label = k === 'app' ? 'AVTR Logbook licence' : `${pages} scan pages`;
+      const msg = `Thank you for your purchase! Your ${label} code:\n${data.join('\n')}\n\nOpen AVTR Logbook → menu → Licence & credits → Enter a code.`;
+      $('#mkOut').innerHTML = `<div class="codebox"><pre>${esc(data.join('\n'))}</pre><div class="btns"><button type="button" class="btn ghost" data-copy="${esc(data.join('\n'))}">Copy code</button><button type="button" class="btn ghost" data-copy="${esc(msg)}">Copy WhatsApp message</button></div></div>`;
+      $('#mkNote').value = ''; load();
+    } catch (err) { toast('Failed: ' + errMsg(err)); }
+    btn.disabled = false;
+  };
+  load();
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied'); } catch (e) { prompt('Copy this:', t); } }
+
 /* ================= simulator practices (Section 7) ================= */
 const simsList = () => (Array.isArray(settings.sims) ? settings.sims : []).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 async function saveSims(list) { const ns = { ...settings, sims: list }; await store.saveSettings(ns); settings = ns; writeCache(); }
@@ -1144,6 +1262,8 @@ function viewScan(m) {
   const have = new Set(flights.map(dupKeyOf));
   const nSel = scan.rows.filter(r => r.keep).length;
   m.innerHTML = `<div class="head"><h1>Scan logbook</h1></div>
+  <div class="credline"><span>Scan credits: <b>${creditsLine()}</b> <span class="hint">· 1 credit per page</span></span><a class="chip" href="#licence">Buy more</a></div>
+  ${scan.needCredits ? `<div class="trialbar over" style="margin-bottom:14px"><b>Not enough scan credits</b><span>Buy a scan pack (${PRICES.scan.map(([rm, n]) => `${n} pages ${rm}`).join(' · ')}) at avtrcrew.com, then enter the SCAN- code under <a href="#licence">Licence &amp; credits</a>.</span></div>` : ''}
   <div class="stack">
     <div class="card">
       <h2>1. Add page photos, a PDF or a CSV</h2>
@@ -1246,18 +1366,20 @@ async function csvToScan(text, m) {
   // Any other layout: the AI maps the columns, 120 rows at a time.
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim()), head = lines[0], body = lines.slice(1), parts = [];
   for (let i = 0; i < body.length; i += 120) parts.push([head, ...body.slice(i, i + 120)].join('\n'));
-  scan.busy = true; let added = 0, failed = 0;
+  scan.busy = true; scan.needCredits = false; let added = 0, failed = 0;
   for (let i = 0; i < parts.length; i++) {
     scan.msg = `Reading CSV part ${i + 1} of ${parts.length}… (about a minute)`; const el = $('#scMsg'); if (el) el.textContent = scan.msg;
     try {
       const { data, error } = await sb.functions.invoke('scan-logbook', { body: { csv: parts[i], year_hint: ui.scanYear || '' } });
-      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (e) {} throw new Error(msg); }
+      if (error) { let msg = error.message, j = {}; try { j = await error.context.json(); msg = j.error || msg; } catch (e) {} if (j.code === 'credits') { scan.needCredits = true; failed += parts.length - i - 1; i = parts.length; } throw new Error(msg); }
+      if (acct && typeof data.balance === 'number') acct.scan_credits = data.balance;
       added += addScanResult(data.result || {}, have); saveDraft();
     } catch (e) { failed++; toast(errMsg(e)); }
   }
   done(added ? `${added} rows from CSV${failed ? `, ${failed} part(s) failed` : ''}. Check them below.` : (failed ? 'CSV read failed. See the message above.' : 'No flights found in the CSV.'));
 }
 async function runScan(m) {
+  scan.needCredits = false;
   const pages = scan.pages.slice(), groups = [];
   for (let i = 0; i < pages.length; i += 2) groups.push(pages.slice(i, i + 2));
   scan.busy = true; const have = new Set(flights.map(dupKeyOf)); let added = 0, failed = 0;
@@ -1267,7 +1389,8 @@ async function runScan(m) {
     say(`Reading pages ${g * 2 + 1}–${g * 2 + groups[g].length} of ${pages.length}… (about a minute)`);
     try {
       const { data, error } = await sb.functions.invoke('scan-logbook', { body: { images: groups[g].map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })), year_hint: ui.scanYear || '' } });
-      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch (e) {} throw new Error(msg); }
+      if (error) { let msg = error.message, j = {}; try { j = await error.context.json(); msg = j.error || msg; } catch (e) {} if (j.code === 'credits') { scan.needCredits = true; failed += groups.length - g - 1; g = groups.length; } throw new Error(msg); }
+      if (acct && typeof data.balance === 'number') acct.scan_credits = data.balance;
       added += addScanResult(data.result || {}, have);
       saveDraft();
     } catch (e) { failed++; toast(errMsg(e)); }

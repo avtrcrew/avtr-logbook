@@ -277,3 +277,12 @@ dialog.sheet-d{border:1px solid var(--line);border-radius:16px;background:var(--
 dialog.sheet-d::backdrop{background:rgba(0,0,0,.45)}
 
 .profrow{display:flex;gap:16px;align-items:center;margin:4px 0 14px}.profrow .davaw{cursor:pointer}
+
+/* licence */
+.trialbar{display:block;text-decoration:none;color:var(--ink);background:light-dark(#fff4dc,#3a2c08);border:1px solid #e8a317;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.trialbar b{display:block}.trialbar span{font-size:13px;color:var(--mut)}
+.trialbar.over{background:light-dark(#ffe6ea,#3d0d16);border-color:var(--red)}
+.pricet{width:100%;border-collapse:collapse;margin-bottom:10px}.pricet td{text-align:left;border-left:0;border-right:0;border-top:0;padding:8px 0;border-bottom:1px solid var(--line)}.pricet td:last-child{text-align:right}
+.steps{padding-left:20px;margin:10px 0 14px}.steps li{margin:4px 0}
+.codebox{margin-top:14px;padding:12px;border:1px dashed var(--line);border-radius:10px}.codebox pre{font:600 18px "Space Grotesk",monospace;margin:0 0 10px;white-space:pre-wrap}
+.credline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:14px}
