@@ -24,10 +24,12 @@ const DEMO = new URLSearchParams(location.search).has('demo');
 
 const tot = f => r1(COLS.reduce((a, k) => a + (+f[k] || 0), 0));
 const night = f => r1((+f.n1 || 0) + (+f.n2 || 0) + (+f.nd || 0));
-const zero = () => ({ d1: 0, d2: 0, dd: 0, n1: 0, n2: 0, nd: 0, t: 0, cap: 0, sim: 0, act: 0, n: 0, apps: {}, types: new Set(), ldd: 0, ldn: 0 });
+// Column (4) of the aircrew book is free text; numbers written there (e.g. instructor hours) are added up.
+const spNum = v => /^\s*\d+(\.\d+)?\s*$/.test(v || '') ? +v : 0;
+const zero = () => ({ sp: 0, d1: 0, d2: 0, dd: 0, n1: 0, n2: 0, nd: 0, t: 0, cap: 0, sim: 0, act: 0, n: 0, apps: {}, types: new Set(), ldd: 0, ldn: 0 });
 function addTo(s, f) {
   COLS.forEach(k => s[k] += +f[k] || 0);
-  s.t += tot(f); s.cap += +f.cap || 0; s.sim += +f.sim || 0; s.act += +f.act || 0; s.n++;
+  s.sp += spNum(f.spare); s.t += tot(f); s.cap += +f.cap || 0; s.sim += +f.sim || 0; s.act += +f.act || 0; s.n++;
   s.ldd += +f.ldg_day || 0; s.ldn += +f.ldg_night || 0;
   (f.approaches || []).forEach(a => s.apps[a.t] = (s.apps[a.t] || 0) + (+a.n || 0));
   if (f.ac_type) s.types.add(f.ac_type);
@@ -40,7 +42,7 @@ function bfTotals() {
   s.t = COLS.reduce((a, k) => a + s[k], 0);
   return s;
 }
-const plus = (a, b) => { const s = zero(); ['d1','d2','dd','n1','n2','nd','t','cap','sim','act'].forEach(k => s[k] = (a[k] || 0) + (b[k] || 0)); return s; };
+const plus = (a, b) => { const s = zero(); ['d1','d2','dd','n1','n2','nd','t','cap','sim','act','sp'].forEach(k => s[k] = (a[k] || 0) + (b[k] || 0)); return s; };
 const appsTxt = o => Object.entries(o).map(([t, n]) => t + ' ' + pad(n)).join(' / ');
 const sorted = () => [...flights].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.created_at || '').localeCompare(String(b.created_at || '')));
 function toast(t) { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.display = 'none', 2600); }
@@ -282,7 +284,7 @@ function openCal(id) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-date-for]'); if (b) openCal(b.dataset.dateFor); });
 
 /* ================= data layers ================= */
-const FIELDS = ['date','ac_type','tail','captain','copilot','callsign','route','role','duty','sortie','d1','d2','dd','n1','n2','nd','cap','sim','act','approaches','ldg_day','ldg_night','remarks'];
+const FIELDS = ['date','ac_type','tail','captain','copilot','callsign','route','role','duty','sortie','spare','d1','d2','dd','n1','n2','nd','cap','sim','act','approaches','ldg_day','ldg_night','remarks'];
 const norm = r => { const o = { ...r }; ['d1','d2','dd','n1','n2','nd','cap','sim','act'].forEach(k => o[k] = +o[k] || 0); o.approaches = Array.isArray(o.approaches) ? o.approaches : []; return o; };
 const pick = f => { const o = {}; FIELDS.forEach(k => o[k] = f[k]); return o; };
 
@@ -829,6 +831,8 @@ function viewAddCrew(m) {
         <div><label for="night">Of which night (2)</label><input id="night" type="number" step="0.1" min="0" inputmode="decimal" value="${f ? f1(night(f)) : ''}"></div>
       </div>
       <p class="hint" id="dayNote" style="margin:0"></p>
+      <div class="row" style="margin:10px 0 0"><div><label for="spare">Column (4) · spare</label><input id="spare" placeholder="Anything, e.g. instructor hours 1.5" value="${esc(v.spare || '')}"></div></div>
+      <p class="hint" style="margin:0">Free column. Numbers written here are added up in the monthly summary.</p>
     </div>
     <div class="row"><div><label for="remarks">Remarks (not printed)</label><input id="remarks" value="${esc(v.remarks)}"></div></div>
     <div class="btns">
@@ -854,7 +858,7 @@ function viewAddCrew(m) {
     $('#tail').value = padTail($('#tail').value);
     const pre = fleetOf(up('ac_type'))?.reg?.toUpperCase();
     if (!up('tail') || (pre && up('tail') === pre)) { toast('Enter the aircraft no. (e.g. ' + (pre || 'M30-') + '01)'); $('#tail').focus(); return; }
-    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: '', duty: up('duty'), callsign: up('callsign'), route: up('route'), sortie: up('sortie'), role: 'c',
+    const rec = { id: editId || null, created_at: f?.created_at, date: $('#date').value, ac_type: up('ac_type'), tail: up('tail'), captain: up('captain'), copilot: '', duty: up('duty'), callsign: up('callsign'), route: up('route'), sortie: up('sortie'), spare: up('spare'), role: 'c',
       d1: r1(t - n), d2: 0, dd: 0, n1: n, n2: 0, nd: 0, cap: 0, sim: 0, act: 0, approaches: [], ldg_day: 0, ldg_night: 0, remarks: $('#remarks').value.trim() };
     const btn = $('#save'); btn.disabled = true;
     try {
@@ -873,7 +877,7 @@ function previewCrew() {
   const up = id => esc($('#' + id).value.trim().toUpperCase()), dn = $('#dayNote');
   if (dn) dn.textContent = t ? `Day (1) ${f1(r1(t - n)) || '0.0'} · Night (2) ${f1(n) || '–'} · Total (3) ${h1(t)}` : '';
   const cells = [['Month', dt[1] ? MON[+dt[1] - 1] : ''], ['Date', esc(dt[2])], ['Type &amp; Mk.', up('ac_type')], ['No.', up('tail')], ['Pilot', up('captain')], ['Aircrew duty', up('duty')],
-    ['Flight details', [up('callsign'), up('route'), up('sortie')].filter(Boolean).join(' · ')], ['Day (1)', f1(r1(t - n))], ['Night (2)', f1(n)], ['Total (3)', t ? '<b>' + h1(t) + '</b>' : '']];
+    ['Flight details', [up('callsign'), up('route'), up('sortie')].filter(Boolean).join(' · ')], ['Day (1)', f1(r1(t - n))], ['Night (2)', f1(n)], ['Total (3)', t ? '<b>' + h1(t) + '</b>' : ''], ['(4)', up('spare')]];
   $('#prev').innerHTML = cells.map(([h, v]) => `<tr><th style="text-align:left">${h}</th><td class="l">${v || '<span class="hint">–</span>'}</td></tr>`).join('');
 }
 function computeCols() {
@@ -909,11 +913,11 @@ const head = () => crewMode() ? HEAD_C : HEAD_P;
 const sumDN = s => { const n = (s.n1 || 0) + (s.n2 || 0) + (s.nd || 0); return [f1(r1(s.t - n)), f1(r1(n)), h1(s.t)]; };
 function rowHtml(f) {
   if (crewMode()) { const d = f.date.split('-');
-    return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.duty || '')}</td><td class="l">${esc(f.callsign)}</td><td class="l">${esc(f.route)}</td><td>${esc(f.sortie || '')}</td><td>${f1(dayH(f))}</td><td>${f1(night(f))}</td><td><b>${f1(tot(f))}</b></td><td></td></tr>`; }
+    return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.duty || '')}</td><td class="l">${esc(f.callsign)}</td><td class="l">${esc(f.route)}</td><td>${esc(f.sortie || '')}</td><td>${f1(dayH(f))}</td><td>${f1(night(f))}</td><td><b>${f1(tot(f))}</b></td><td>${esc(f.spare || '')}</td></tr>`; }
   const d = f.date.split('-'), duty = [f.callsign, f.route ? '(' + f.route + ')' : ''].filter(Boolean).join(' ');
   return `<tr class="f" data-id="${esc(f.id)}"><td>${MON[+d[1] - 1]}</td><td>${d[2]}</td><td>${esc(f.ac_type)}</td><td>${esc(f.tail)}</td><td class="l">${esc(f.captain)}</td><td>${esc(f.copilot)}</td><td class="l">${esc(duty)}</td>${COLS.map(k => `<td>${f1(f[k])}</td>`).join('')}<td><b>${f1(tot(f))}</b></td><td>${f1(f.cap)}</td><td>${f1(f.sim)}</td><td>${f1(f.act)}</td><td>${esc((f.approaches || []).map(a => a.t).join(', '))}</td><td>${esc((f.approaches || []).map(a => pad(a.n)).join(', '))}</td></tr>`;
 }
-const totRow = (cls, label, s, extra = '') => crewMode() ? `<tr class="${cls}"><td colspan="9" class="l">${label}</td>${sumDN(s).map(v => `<td>${v}</td>`).join('')}<td></td></tr>` : `<tr class="${cls}"><td colspan="7" class="l">${label}</td>${COLS.map(k => `<td>${f1(s[k])}</td>`).join('')}<td>${h1(s.t)}</td><td>${f1(s.cap)}</td><td>${f1(s.sim)}</td><td>${f1(s.act)}</td><td colspan="2">${esc(extra)}</td></tr>`;
+const totRow = (cls, label, s, extra = '') => crewMode() ? `<tr class="${cls}"><td colspan="9" class="l">${label}</td>${sumDN(s).map(v => `<td>${v}</td>`).join('')}<td>${s.sp ? f1(r1(s.sp)) : ''}</td></tr>` : `<tr class="${cls}"><td colspan="7" class="l">${label}</td>${COLS.map(k => `<td>${f1(s[k])}</td>`).join('')}<td>${h1(s.t)}</td><td>${f1(s.cap)}</td><td>${f1(s.sim)}</td><td>${f1(s.act)}</td><td colspan="2">${esc(extra)}</td></tr>`;
 function viewLog(m) {
   const all = sorted(), yrs = [...new Set(all.map(f => f.date.slice(0, 4)))].sort().reverse();
   if (!yrs.includes(ui.year)) ui.year = yrs[0] || '';
@@ -1033,7 +1037,7 @@ function buildSheets(fromK, toK, perPage) {
     p.forEach(l => { if (l.f) Object.assign(run, plus(run, sumOf([l.f]))); });
     const yr = p.find(l => l.f)?.f.date.slice(0, 4) || '';
     const sig = l => `Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span>`;
-    const body = p.map(l => l.f ? rowHtml(l.f) : crewMode() ? `<tr class="sum"><td colspan="9" class="l">${sig(l)}</td>${sumDN(l.s).map(v => `<td>${v}</td>`).join('')}<td></td></tr>` : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
+    const body = p.map(l => l.f ? rowHtml(l.f) : crewMode() ? `<tr class="sum"><td colspan="9" class="l">${sig(l)}</td>${sumDN(l.s).map(v => `<td>${v}</td>`).join('')}<td>${l.s.sp ? f1(r1(l.s.sp)) : ''}</td></tr>` : `<tr class="sum"><td colspan="7" class="l">Summary for ${MON[+l.sum.slice(5) - 1]} ${l.sum.slice(2, 4)} · ${esc(unitLine())} · Type: ${esc([...l.s.types].join(', '))}<br><span class="sig">Executive Officer ……………………  Commanding Officer ……………………  Date ………  Signature ………</span></td>${COLS.map(k => `<td>${f1(l.s[k])}</td>`).join('')}<td>${h1(l.s.t)}</td><td>${f1(l.s.cap)}</td><td>${f1(l.s.sim)}</td><td>${f1(l.s.act)}</td><td colspan="2">${esc(appsTxt(l.s.apps))}</td></tr>`).join('');
     return `<div class="sheet"><div class="sh"><span>Year ${esc(yr)}${who ? ' · ' + esc(who) : ''}</span><span>Page ${i + 1} / ${pages.length}</span></div><table>${head()}${totRow('bf', 'Totals brought forward', bf)}${body}${totRow('bf', 'Totals carried forward', run)}</table></div>`;
   });
 }
@@ -1478,13 +1482,12 @@ function viewScan(m) {
   const have = new Set(flights.map(dupKeyOf));
   const nSel = scan.rows.filter(r => r.keep).length;
   m.innerHTML = `<div class="head"><h1>Scan logbook</h1></div>
-  ${crewMode() ? '<div class="trialbar" style="margin-bottom:14px"><b>Aircrew logbook</b><span>AI scan reads the pilot page layout for now. Scanning Section 3 aircrew pages is coming next. An aircrew CSV exported from this app imports free.</span></div>' : ''}
   <div class="credline"><span>Scan credits: <b>${creditsLine()}</b> <span class="hint">· 1 credit per page</span></span><a class="chip" href="#licence">Buy more</a></div>
   ${scan.needCredits ? `<div class="trialbar over" style="margin-bottom:14px"><b>Not enough scan credits</b><span>Buy a scan pack (${PRICES.scan.map(([rm, n]) => `${n} pages ${rm}`).join(' · ')}) at avtrcrew.com, then enter the SCAN- code under <a href="#licence">Licence &amp; credits</a>.</span></div>` : ''}
   <div class="stack">
     <div class="card">
       <h2>1. Add page photos, a PDF or a CSV</h2>
-      <p class="hint">Photograph each page flat, in good light, with the whole page in frame. Add the left page, then its right page (or one photo of the whole spread). A PDF is read two pages at a time, in order. A CSV in any column layout (Excel, another logbook app) also works.</p>
+      <p class="hint">${crewMode() ? 'Your logbook: aircrew Section 3 layout. ' : ''}Photograph each page flat, in good light, with the whole page in frame. Add the left page, then its right page (or one photo of the whole spread). A PDF is read two pages at a time, in order. A CSV in any column layout (Excel, another logbook app) also works.</p>
       <div class="btns">
         <label class="btn" for="scCam">Take photo</label><input id="scCam" type="file" accept="image/*" capture="environment" hidden>
         <label class="btn ghost" for="scFile" style="color:var(--blue2)">Choose photos or PDF</label><input id="scFile" type="file" accept="image/*,application/pdf,.csv,text/csv" multiple hidden>
@@ -1498,7 +1501,7 @@ function viewScan(m) {
       <h2>2. Check what was read</h2>
       <p class="hint">Fix anything that is wrong, untick rows you don't want, then import. <span class="tag low">Low</span> rows were hard to read. Rows already in your logbook are unticked.</p>
       ${scanChecks()}
-      <div class="scroll"><table class="rv"><tr><th>✓</th><th>Date</th><th>Type</th><th>No.</th><th>Captain</th><th>Co-pilot</th><th>Callsign</th><th>Route</th>${COLN.map((c, i) => `<th>(${i + 1})</th>`).join('')}<th>(7)</th><th>(8)</th><th>Sim</th><th>Act</th><th>Approaches</th><th>Read</th></tr>
+      ${crewMode() ? scanTableCrew(have) : `      <div class="scroll"><table class="rv"><tr><th>✓</th><th>Date</th><th>Type</th><th>No.</th><th>Captain</th><th>Co-pilot</th><th>Callsign</th><th>Route</th>${COLN.map((c, i) => `<th>(${i + 1})</th>`).join('')}<th>(7)</th><th>(8)</th><th>Sim</th><th>Act</th><th>Approaches</th><th>Read</th></tr>
       ${scan.rows.map((r, i) => { const dup = have.has(dupKeyOf(r)), bad = r.total != null && Math.abs(rowTotal(r) - r.total) > 0.05; return `<tr class="${r.confidence === 'low' ? 'lowrow' : ''}" data-i="${i}">
         <td><input type="checkbox" data-f="keep" ${r.keep ? 'checked' : ''} aria-label="Import row ${i + 1}"></td>
         <td><input type="date" data-f="date" value="${esc(r.date)}"></td>
@@ -1506,7 +1509,7 @@ function viewScan(m) {
         ${[...COLS, 'tsum', 'cap', 'sim', 'act'].map(k => k === 'tsum' ? `<td data-t class="${bad ? 'warn' : ''}" title="${bad ? 'Columns add up to ' + h1(rowTotal(r)) + ', book says ' + h1(r.total) : ''}"><b>${h1(rowTotal(r))}</b>${bad ? ' ⚠' : ''}</td>` : `<td><input class="n" data-f="${k}" inputmode="decimal" value="${esc(f1(r[k]))}"></td>`).join('')}
         <td><input data-f="apps" class="w" value="${esc((r.approaches || []).map(a => a.t + ' ' + a.n).join(', '))}" placeholder="ILS 1, VOR 2"></td>
         <td><span class="tag ${esc(r.confidence)}" title="${esc(r.issues)}">${esc(r.confidence)}</span>${dup ? ' <span class="hint">in logbook</span>' : ''}${r.issues ? `<br><small class="hint">${esc(r.issues)}</small>` : ''}</td></tr>`; }).join('')}
-      </table></div>
+`}      </table></div>
       <div class="btns" style="margin-top:14px"><button class="btn" id="scImp" ${nSel ? '' : 'disabled'}>Import ${nSel} flight${nSel === 1 ? '' : 's'}</button><button class="btn danger" id="scDiscard">Discard results</button>
       ${scan.bf && scan.bf.present ? '<button class="btn ghost" id="scBf">Use the page’s B/F as my Totals brought forward</button>' : ''}</div>
     </div>` : ''}
@@ -1550,7 +1553,9 @@ function viewScan(m) {
   $('#scImp').onclick = async () => {
     const rows = scan.rows.filter(r => r.keep && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
     const skipped = scan.rows.filter(r => r.keep).length - rows.length;
-    const recs = rows.map(r => { const o = { date: r.date, ac_type: r.ac_type || guessType(r.tail), tail: r.tail, captain: r.captain, copilot: r.copilot || 'SELF', callsign: r.callsign, route: r.route, role: 'm', cap: r1(r.cap), sim: r1(r.sim), act: r1(r.act), approaches: r.approaches || [], ldg_day: 0, ldg_night: 0, remarks: '' }; COLS.forEach(k => o[k] = r1(r[k])); const nz = COLS.filter(k => o[k] > 0); if (nz.length && nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.length && nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.length && nz.every(k => k === 'dd' || k === 'nd')) o.role = '3'; return o; });
+    const recs = rows.map(r => { if (crewMode()) return { date: r.date, ac_type: r.ac_type || guessType(r.tail), tail: r.tail, captain: r.captain, copilot: '', duty: r.duty || DUTY_OF[crewRole()] || '', callsign: r.callsign, route: r.route, sortie: r.sortie || '', spare: r.spare || '', role: 'c',
+        d1: r1((+r.d1 || 0) + (+r.d2 || 0) + (+r.dd || 0)), d2: 0, dd: 0, n1: r1((+r.n1 || 0) + (+r.n2 || 0) + (+r.nd || 0)), n2: 0, nd: 0, cap: 0, sim: 0, act: 0, approaches: [], ldg_day: 0, ldg_night: 0, remarks: '' };
+      const o = { date: r.date, ac_type: r.ac_type || guessType(r.tail), tail: r.tail, captain: r.captain, copilot: r.copilot || 'SELF', callsign: r.callsign, route: r.route, role: 'm', cap: r1(r.cap), sim: r1(r.sim), act: r1(r.act), approaches: r.approaches || [], ldg_day: 0, ldg_night: 0, remarks: '' }; COLS.forEach(k => o[k] = r1(r[k])); const nz = COLS.filter(k => o[k] > 0); if (nz.length && nz.every(k => k === 'd1' || k === 'n1')) o.role = '1'; else if (nz.length && nz.every(k => k === 'd2' || k === 'n2')) o.role = '2'; else if (nz.length && nz.every(k => k === 'dd' || k === 'nd')) o.role = '3'; return o; });
     $('#scImp').disabled = true;
     try {
       const saved = await store.insertMany(recs); flights.push(...saved); writeCache();
@@ -1558,6 +1563,18 @@ function viewScan(m) {
       toast(saved.length + (saved.length === 1 ? ' flight' : ' flights') + ' imported' + (skipped ? ` · ${skipped} need a date` : '')); viewScan(m);
     } catch (e) { toast('Import failed: ' + errMsg(e)); $('#scImp').disabled = false; }
   };
+}
+function scanTableCrew(have) {
+  return `<div class="scroll"><table class="rv"><tr><th>✓</th><th>Date</th><th>Type</th><th>No.</th><th>Pilot</th><th>Duty</th><th>Callsign</th><th>Route</th><th>Code</th><th>Day (1)</th><th>Night (2)</th><th>Total (3)</th><th>(4)</th><th>Read</th></tr>
+      ${scan.rows.map((r, i) => { const dup = have.has(dupKeyOf(r)), bad = r.total != null && Math.abs(rowTotal(r) - r.total) > 0.05; return `<tr class="${r.confidence === 'low' ? 'lowrow' : ''}" data-i="${i}">
+        <td><input type="checkbox" data-f="keep" ${r.keep ? 'checked' : ''} aria-label="Import row ${i + 1}"></td>
+        <td><input type="date" data-f="date" value="${esc(r.date)}"></td>
+        ${['ac_type', 'tail', 'captain', 'duty', 'callsign', 'route', 'sortie'].map(k => `<td><input data-f="${k}" value="${esc(r[k] || '')}" class="${k === 'captain' || k === 'route' ? 'w' : ''}"></td>`).join('')}
+        <td><input class="n" data-f="d1" inputmode="decimal" value="${esc(f1(r.d1))}"></td><td><input class="n" data-f="n1" inputmode="decimal" value="${esc(f1(r.n1))}"></td>
+        <td data-t class="${bad ? 'warn' : ''}" title="${bad ? 'Day + night = ' + h1(rowTotal(r)) + ', book says ' + h1(r.total) : ''}"><b>${h1(rowTotal(r))}</b>${bad ? ' ⚠' : ''}</td>
+        <td><input data-f="spare" value="${esc(r.spare || '')}"></td>
+        <td><span class="tag ${esc(r.confidence)}" title="${esc(r.issues)}">${esc(r.confidence)}</span>${dup ? ' <span class="hint">in logbook</span>' : ''}${r.issues ? `<br><small class="hint">${esc(r.issues)}</small>` : ''}</td></tr>`; }).join('')}
+`;
 }
 function scanChecks() {
   if (!scan.sums.length) return '';
@@ -1587,7 +1604,7 @@ async function csvToScan(text, m) {
   for (let i = 0; i < parts.length; i++) {
     scan.msg = `Reading CSV part ${i + 1} of ${parts.length}… (about a minute)`; const el = $('#scMsg'); if (el) el.textContent = scan.msg;
     try {
-      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { csv: parts[i], year_hint: ui.scanYear || '' } });
+      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { csv: parts[i], year_hint: ui.scanYear || '', layout: crewMode() ? 'crew' : 'pilot' } });
       if (error) { let msg = error.message, j = {}; try { j = await error.context.json(); msg = j.error || msg; } catch (e) {} if (j.code === 'credits') { scan.needCredits = true; failed += parts.length - i - 1; i = parts.length; } throw new Error(msg); }
       if (acct && typeof data.balance === 'number') acct.scan_credits = data.balance;
       added += addScanResult(data.result || {}, have); saveDraft();
@@ -1605,7 +1622,7 @@ async function runScan(m) {
   for (let g = 0; g < groups.length; g++) {
     say(`Reading pages ${g * 2 + 1}–${g * 2 + groups[g].length} of ${pages.length}… (about a minute)`);
     try {
-      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { images: groups[g].map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })), year_hint: ui.scanYear || '' } });
+      const { data, error } = await sb.functions.invoke('scan-logbook', { body: { images: groups[g].map(u => ({ media_type: 'image/jpeg', data: u.split(',')[1] })), year_hint: ui.scanYear || '', layout: crewMode() ? 'crew' : 'pilot' } });
       if (error) { let msg = error.message, j = {}; try { j = await error.context.json(); msg = j.error || msg; } catch (e) {} if (j.code === 'credits') { scan.needCredits = true; failed += groups.length - g - 1; g = groups.length; } throw new Error(msg); }
       if (acct && typeof data.balance === 'number') acct.scan_credits = data.balance;
       added += addScanResult(data.result || {}, have);
@@ -1730,8 +1747,8 @@ function download(name, text, type) {
 }
 function csvText() {
   if (crewMode()) { const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const head = ['Date','Month','Day','Type','No','Pilot','Aircrew duty','Callsign','Route','Code','Day(1)','Night(2)','Total(3)','Remarks'];
-    return [head, ...sorted().map(f => { const d = f.date.split('-'); return [f.date, MON[+d[1] - 1], d[2], f.ac_type, f.tail, f.captain, f.duty || '', f.callsign, f.route, f.sortie || '', f1(dayH(f)), f1(night(f)), f1(tot(f)), f.remarks || '']; })].map(r => r.map(q).join(',')).join('\n'); }
+    const head = ['Date','Month','Day','Type','No','Pilot','Aircrew duty','Callsign','Route','Code','Day(1)','Night(2)','Total(3)','Spare(4)','Remarks'];
+    return [head, ...sorted().map(f => { const d = f.date.split('-'); return [f.date, MON[+d[1] - 1], d[2], f.ac_type, f.tail, f.captain, f.duty || '', f.callsign, f.route, f.sortie || '', f1(dayH(f)), f1(night(f)), f1(tot(f)), f.spare || '', f.remarks || '']; })].map(r => r.map(q).join(',')).join('\n'); }
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const head = ['Date','Month','Day','Type','No','Captain','Co-pilot','Callsign','Route','D 1st(1)','D 2nd(2)','D Dual(3)','N 1st(4)','N 2nd(5)','N Dual(6)','Total(7)','Captain(8)','Sim(9)','Act(10)','App type(11)','App no(12)','Ldg day','Ldg night','Remarks'];
   return [head, ...sorted().map(f => { const d = f.date.split('-'); return [f.date, MON[+d[1] - 1], d[2], f.ac_type, f.tail, f.captain, f.copilot, f.callsign, f.route, ...COLS.map(k => f1(f[k])), f1(tot(f)), f1(f.cap), f1(f.sim), f1(f.act), (f.approaches || []).map(a => a.t).join(' / '), (f.approaches || []).map(a => a.n).join(' / '), f.ldg_day || '', f.ldg_night || '', f.remarks]; })].map(r => r.map(q).join(',')).join('\n');
@@ -1754,13 +1771,13 @@ function csvRecords(text) {
   const rows = parseCsv(text.replace(/^\uFEFF/, ''));
   if (rows.length < 2) return [];
   const h = rows[0].map(x => x.trim().toLowerCase()), ix = re => h.findIndex(x => re.test(x));
-  const C = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), pilot: ix(/^pilot$/), duty: ix(/duty/), call: ix(/callsign/), route: ix(/route|laluan/), code: ix(/^code$|sortie/), day: ix(/^day ?\(1\)$/), night: ix(/^night ?\(2\)$/), rem: ix(/remark/) };
+  const C = { date: ix(/^date|tarikh/), type: ix(/^type$|jenis/), tail: ix(/^no$|^no\.|tail/), pilot: ix(/^pilot$/), duty: ix(/duty/), call: ix(/callsign/), route: ix(/route|laluan/), code: ix(/^code$|sortie/), day: ix(/^day ?\(1\)$/), night: ix(/^night ?\(2\)$/), spare: ix(/spare|\(4\)/), rem: ix(/remark/) };
   if (C.date >= 0 && C.day >= 0 && C.night >= 0 && C.duty >= 0) { // our aircrew layout
     const g = (r, i) => i >= 0 ? (r[i] || '').trim() : '';
     return rows.slice(1).map(r => {
       let d = g(r, C.date); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/); if (m) d = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
-      return { date: d, ac_type: g(r, C.type).toUpperCase() || guessType(g(r, C.tail)), tail: padTail(g(r, C.tail)), captain: g(r, C.pilot).toUpperCase(), copilot: '', duty: g(r, C.duty).toUpperCase(), callsign: g(r, C.call).toUpperCase(), route: g(r, C.route).toUpperCase(), sortie: g(r, C.code).toUpperCase(), role: 'c',
+      return { date: d, ac_type: g(r, C.type).toUpperCase() || guessType(g(r, C.tail)), tail: padTail(g(r, C.tail)), captain: g(r, C.pilot).toUpperCase(), copilot: '', duty: g(r, C.duty).toUpperCase(), callsign: g(r, C.call).toUpperCase(), route: g(r, C.route).toUpperCase(), sortie: g(r, C.code).toUpperCase(), spare: g(r, C.spare).toUpperCase(), role: 'c',
         d1: r1(g(r, C.day)), d2: 0, dd: 0, n1: r1(g(r, C.night)), n2: 0, nd: 0, cap: 0, sim: 0, act: 0, approaches: [], ldg_day: 0, ldg_night: 0, remarks: g(r, C.rem) };
     }).filter(Boolean);
   }
