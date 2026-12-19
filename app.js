@@ -1765,12 +1765,22 @@ function widgetPreview() {
     <div class="wphr">${H('28 DAYS', from(28))}${H('90 DAYS', from(90))}${H('12 MONTHS', ymd(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate())))}</div>
     ${l.slice(0, 3).map(x => `<div class="wpi"><i class="ckdot ${x.s.cls}"></i><b>${esc(x.c.name)}</b><span class="${x.s.cls}">${left(x)}</span><em>${dueOf(x.c) ? dmy(dueOf(x.c)) : ''}</em></div>`).join('')}</div>`;
 }
+const APK_URL = 'https://github.com/avtrcrew/avtr-logbook/releases/download/android-widget/avtr-widget.apk';
 function viewWidget(m) {
+  const android = /Android/i.test(navigator.userAgent);
+  const andCard = `<div class="card"><h2>Android</h2>
+      <ol class="steps">
+        <li>Download and install <b>AVTR Widget</b>. Android asks once to allow installs from Chrome: allow it.<div class="btns" style="margin-top:6px"><a class="btn ghost" href="${APK_URL}">Download APK</a></div></li>
+        <li>Link it to your logbook:<div class="btns" style="margin-top:6px"><a class="btn" id="wLinkA" href="#widget" ${DEMO ? 'aria-disabled="true"' : ''}>${DEMO ? 'Sign in first' : 'Link this phone'}</a></div></li>
+        <li>Touch and hold an empty spot on the Home Screen → <b>Widgets</b> → <b>AVTR Logbook</b>, and drag it to your Home Screen. Resize it to see more items.</li>
+      </ol>
+      <p class="hint">Link did not open AVTR Widget? ${DEMO ? '' : '<button type="button" class="linkbtn" id="wKeyA">Copy Android key</button> and paste it in AVTR Widget.'} The widget refreshes about every 30 minutes; tap ⟳ on it to refresh now.</p></div>`;
   m.innerHTML = `<div class="head"><h1>Phone widget</h1></div>
   <div class="stack">
     <div class="card"><h2>Your currency on the Home Screen</h2>
       <p class="hint">See what is overdue or due soon, and your hours for 28 days, 90 days and 12 months, without opening the app.</p>
       ${widgetPreview()}</div>
+    ${android ? andCard : ''}
     <div class="card"><h2>iPhone / iPad</h2>
       <ol class="steps">
         <li>Install <b>Scriptable</b> from the App Store. It is free. <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">Open App Store</a></li>
@@ -1780,16 +1790,17 @@ function viewWidget(m) {
         <li>Touch and hold the new widget → <b>Edit Widget</b> → <b>Script</b>: AVTR Logbook.</li>
       </ol>
       <p class="hint">Lock Screen: customise the Lock Screen, add a Scriptable widget and choose AVTR Logbook. The widget refreshes about every 2 hours (iPhone decides the exact time). Tap it to open your Currency page.</p></div>
-    <div class="card"><h2>Android</h2><p class="hint">An Android widget is coming later. Meanwhile, turn on phone notifications on the Currency page.</p></div>
-    ${DEMO ? '' : `<div class="card"><h2>Widget key</h2><p class="hint">The script holds a private key that shows only your currency summary and hours. Do not share it. If it was shared by mistake, reset the key and copy the script again: the old widget stops working.</p><div class="btns"><button class="btn danger" type="button" id="wReset">Reset key</button></div></div>`}
+    ${android ? '' : andCard}
+    ${DEMO ? '' : `<div class="card"><h2>Widget key</h2><p class="hint">The script holds a private key that shows only your currency summary and hours. Do not share it. If it was shared by mistake, reset the key, then copy the script or link the phone again: the old widget stops working.</p><div class="btns"><button class="btn danger" type="button" id="wReset">Reset key</button></div></div>`}
   </div>`;
   if (DEMO) return;
-  let script = '';
+  let script = '', wkey = '';
   const prep = async reset => {
     const b = $('#wCopy'); if (!b) return; b.disabled = true; b.textContent = 'Preparing…';
     try {
       const [{ data: key, error }, tpl] = await Promise.all([sb.rpc('widget_token', { p_reset: !!reset }), fetch('scriptable.js?v=' + Date.now()).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })]);
       if (error) throw error;
+      wkey = key; const la = $('#wLinkA'); if (la) la.href = `intent://widget?t=${key}#Intent;scheme=avtrlogbook;package=my.avtrcrew.widget;S.browser_fallback_url=${encodeURIComponent(APK_URL)};end`;
       script = tpl.replace('__KEY__', key).replace('__API__', CFG.supabaseUrl).replace('__APP__', location.origin + location.pathname);
       b.disabled = false; b.textContent = 'Copy widget script';
       if (reset) toast('New key made. Copy the script again into Scriptable.');
@@ -1797,6 +1808,7 @@ function viewWidget(m) {
   };
   // the script is ready before the tap, because iPhone only lets a page copy straight after a tap
   $('#wCopy').onclick = () => script ? copyText(script) : prep();
+  const ka = $('#wKeyA'); if (ka) ka.onclick = () => wkey ? copyText(wkey) : prep();
   $('#wReset').onclick = () => { if (confirm('Make a new key? Your current widget stops working until you paste the new script.')) prep(true); };
   prep();
 }

@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'my.avtrcrew.widget'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'my.avtrcrew.widget'
+        minSdk 26
+        targetSdk 34
+        // each GitHub build gets a higher number, so a new APK installs over the old one
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    // The signing key is never in the repository: the GitHub workflow writes it to release.keystore
+    // from the ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS secrets (or makes a temporary one).
+    signingConfigs {
+        release {
+            storeFile file('../release.keystore')
+            storePassword System.getenv('KS_PASS') ?: ''
+            keyAlias 'avtr'
+            keyPassword System.getenv('KS_PASS') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

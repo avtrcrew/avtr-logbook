@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AVTR Widget</string>
+    <string name="widget_name">AVTR Logbook</string>
+    <string name="widget_desc">Currency and flying hours</string>
+</resources>
